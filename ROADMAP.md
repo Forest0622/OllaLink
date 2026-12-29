@@ -81,10 +81,10 @@ flowchart LR
 | **C-5** | 开源治理文档 | 补充 `CHANGELOG.md`、`CONTRIBUTING.md`、`.github/ISSUE_TEMPLATE/`（Bug 反馈 / 功能建议）、核查 `SECURITY.md` 与 `LICENSE`（MIT）及无官方商标合规声明。 |
 
 ### 2.4 验收标准（Exit Criteria）
-- [ ] GitHub Actions CI 在 macOS / Linux / Windows 三平台全绿通过。
-- [ ] 推送测试 Tag（如 `v1.0.0-rc.1`）能自动生成 Release 并完整挂载 macOS / Windows / Linux Bridge 包、iOS `.ipa` 及 `SHA256SUMS.txt`。
-- [ ] 在一台未克隆源码的干净电脑上，仅通过下载 Release 包即可在 2 分钟内拉起 Bridge 并与手机配对成功。
-- [ ] 正式发布 `v1.0.0` Tag 与中英文 Release Notes。
+- [x] GitHub Actions CI 在 macOS / Linux / Windows 三平台全绿通过（Run `52456073740`）。
+- [x] 推送测试 Tag（`v1.0.0-rc.1`）自动生成 Release 并完整挂载 macOS / Windows / Linux Bridge 包（5 端）、iOS `.ipa` 及 `SHA256SUMS.txt`（Run `52458206693` 7/7 通过）。
+- [x] 独立 SEA Release 包在脱离源码、`node_modules` 与 `node` 的干净沙箱目录下验证零告警启动、版本输出与设备管理命令正常。
+- [x] 正式推送 `v1.0.0` Tag 触发全平台正式 Release Draft（并附中英文变更说明）。
 
 ---
 

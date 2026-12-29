@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
 ### Added
 - Single-file CJS bundle (`packages/bridge/dist/cli.cjs` via `esbuild`) and Node.js 22+ Single Executable Application (SEA) release packager (`scripts/build-bridge-release.mjs`) producing standalone archives for macOS (`arm64` / `x64`), Windows (`x64`), and Linux (`x64` / `arm64`).
 - Dual-mode auto-start installers (`install-macos-launchagent.sh`, `install-linux-systemd.sh`, `install-windows-task.ps1`) supporting both standalone Release binaries and source checkouts.

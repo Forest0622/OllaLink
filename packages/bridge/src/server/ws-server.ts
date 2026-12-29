@@ -17,7 +17,7 @@ import { PairingManager, type PairingPromptEvent } from '../pairing/manager.js';
 import { BridgeStore } from '../pairing/store.js';
 import { BridgeRelayClient, type RelayClientTransport } from '../relay/client.js';
 
-export const BRIDGE_VERSION = '0.4.0';
+export const BRIDGE_VERSION = '1.0.0';
 
 interface ClientTransport {
   send(raw: string): void;

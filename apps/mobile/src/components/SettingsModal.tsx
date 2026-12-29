@@ -650,7 +650,7 @@ export function SettingsModal() {
               <Info size={17} strokeWidth={1.75} color={colors.text.secondary} />
               <View style={styles.rowTitleGroup}>
                 <Text style={[styles.rowTitle, { color: colors.text.primary }]}>OllaLink</Text>
-                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>v0.4.0</Text>
+                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>v1.0.0</Text>
               </View>
             </View>
             <Text style={[styles.rowSub, { color: colors.text.secondary }]}>
