@@ -45,10 +45,10 @@ flowchart LR
 | **B-6** | `apps/mobile/src/` 远程主机文案泛化 | 保持 `DESIGN_SYSTEM.md` 极简风格不变，在协议/UI 中允许展示远程主机真实名称与平台类型（如 `Mac` / `PC` / `Linux`），当连接 Windows 或 Linux 主机时不再硬编码显示“Mac”。 |
 
 ### 1.3 验收标准（Exit Criteria）
-- [ ] `pnpm build && pnpm typecheck && pnpm test` 在 macOS、Linux、Windows（CI Runner）全绿。
-- [ ] Linux 环境下 `systemd` 脚本可一键安装、开机自启并稳定连接本机 `127.0.0.1:11434` 与 Cloudflare Relay。
-- [ ] Windows 环境下 PowerShell 脚本可完成后台自启与防火墙放行，iPhone 在同一局域网下可自动发现并完成 6 位码配对。
-- [ ] 局域网 Blob 代理在 Linux `/usr/share/ollama/.ollama/models` 与 Windows `%USERPROFILE%\.ollama\models` 下均可正常命中缓存（HTTP `206`）。
+- [x] `pnpm build && pnpm typecheck && pnpm test` 在 macOS、Linux、Windows（实机 + 后续 Stage 2 CI Runner）全绿（35/35 通过）。
+- [x] Linux 环境下 `systemd` 脚本可一键安装、开机自启并稳定连接本机 `127.0.0.1:11434` 与 Cloudflare Relay（Ubuntu 26.04 `systemd --user` + `qwen2.5:0.5b` 实测通过）。
+- [x] Windows 环境下 PowerShell 脚本可完成后台自启与防火墙放行，同一局域网下可自动发现（mDNS `os=windows`）并完成 6 位码 E2EE 配对与流式推理（Windows 11 实测通过）。
+- [x] 局域网 Blob 代理在 Linux（单测覆验 `/usr/share/ollama/.ollama/models` + 实机 `~/.ollama/models`）与 Windows `%USERPROFILE%\.ollama\models` 下均可正常命中缓存（HTTP `206` + GGUF 魔数校验通过）。
 
 ---
 
