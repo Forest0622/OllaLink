@@ -2,13 +2,20 @@
   "name": "@ollalink/bridge",
   "version": "0.4.0",
   "private": true,
+  "description": "Cross-platform desktop companion bridge (macOS / Windows / Linux) for OllaLink with loopback-only Ollama access, mDNS discovery, LAN blob acceleration, and E2EE relay.",
+  "license": "MIT",
   "type": "module",
   "bin": {
-    "ollalink-bridge": "./dist/cli.js"
+    "ollalink-bridge": "./dist/cli.cjs"
   },
+  "files": [
+    "dist/cli.cjs",
+    "dist/cli.js"
+  ],
   "scripts": {
     "dev": "tsx src/cli.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && pnpm run build:bundle",
+    "build:bundle": "node ../../scripts/build-bridge-release.mjs --bundle-only",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
@@ -20,6 +27,8 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/ws": "^8.5.14",
+    "esbuild": "^0.28.2",
+    "postject": "1.0.0-alpha.6",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "vitest": "^3.0.5"

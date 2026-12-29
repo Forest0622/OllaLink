@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in OllaLink (Mobile, Bridge, or Relay)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve OllaLink! Please avoid pasting private keys, relay tokens, or `.ollalink` credentials.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Mobile App (iOS / iPadOS)
+        - Mobile App (Android)
+        - Desktop Bridge (macOS)
+        - Desktop Bridge (Windows)
+        - Desktop Bridge (Linux)
+        - Cloudflare Relay
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version & Environment
+      placeholder: "e.g. OllaLink v1.0.0, iOS 18.2, Windows 11 x64, Ollama 0.6.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start Bridge with ...
+        2. Open OllaLink on mobile and ...
+        3. Observe error ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (redacted)
+      description: Paste relevant Bridge / Relay / console logs with sensitive tokens removed.
+      render: shell

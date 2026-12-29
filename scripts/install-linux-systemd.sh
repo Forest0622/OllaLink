@@ -11,8 +11,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CLI_ENTRY="${REPO_ROOT}/packages/bridge/dist/cli.js"
-NODE_BIN="$(command -v node || true)"
 SERVICE_NAME="ollalink-bridge.service"
 
 MODE="user"
@@ -104,22 +102,39 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ ! -f "${CLI_ENTRY}" ]]; then
-  echo "Error: ${CLI_ENTRY} not found. Run 'pnpm build' first." >&2
-  exit 1
-fi
-
-if [[ -z "${NODE_BIN}" ]]; then
-  echo "Error: 'node' binary not found in PATH. Install Node.js 22+ first." >&2
-  exit 1
-fi
-
 if ! command -v systemctl >/dev/null 2>&1; then
   echo "Error: 'systemctl' not found. This script requires systemd." >&2
   exit 1
 fi
 
-EXEC_ARGS="${NODE_BIN} ${CLI_ENTRY}"
+# Support both standalone Release binary (./ollalink-bridge) and source checkout
+STANDALONE_BIN=""
+if [[ -x "${SCRIPT_DIR}/ollalink-bridge" ]]; then
+  STANDALONE_BIN="${SCRIPT_DIR}/ollalink-bridge"
+elif [[ -x "${REPO_ROOT}/ollalink-bridge" ]]; then
+  STANDALONE_BIN="${REPO_ROOT}/ollalink-bridge"
+fi
+
+if [[ -n "${STANDALONE_BIN}" ]]; then
+  WORKDIR="$(dirname "${STANDALONE_BIN}")"
+  EXEC_ARGS="${STANDALONE_BIN}"
+else
+  CLI_ENTRY="${REPO_ROOT}/packages/bridge/dist/cli.cjs"
+  if [[ ! -f "${CLI_ENTRY}" ]]; then
+    CLI_ENTRY="${REPO_ROOT}/packages/bridge/dist/cli.js"
+  fi
+  if [[ ! -f "${CLI_ENTRY}" ]]; then
+    echo "Error: OllaLink Bridge binary not found (checked '${SCRIPT_DIR}/ollalink-bridge' and '${REPO_ROOT}/packages/bridge/dist/cli.js'). Run 'pnpm build' or download a Release package." >&2
+    exit 1
+  fi
+  NODE_BIN="$(command -v node || true)"
+  if [[ -z "${NODE_BIN}" ]]; then
+    echo "Error: 'node' binary not found in PATH. Install Node.js 22+ or use the standalone Release archive." >&2
+    exit 1
+  fi
+  WORKDIR="${REPO_ROOT}"
+  EXEC_ARGS="${NODE_BIN} ${CLI_ENTRY}"
+fi
 if [[ "${NO_MDNS}" == "true" ]]; then
   EXEC_ARGS="${EXEC_ARGS} --no-mdns"
 fi
@@ -153,7 +168,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=${SERVICE_USER}
-WorkingDirectory=${REPO_ROOT}
+WorkingDirectory=${WORKDIR}
 ${ENV_LINES}
 ExecStart=${EXEC_ARGS}
 Restart=always
@@ -182,7 +197,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=${REPO_ROOT}
+WorkingDirectory=${WORKDIR}
 ${ENV_LINES}
 ExecStart=${EXEC_ARGS}
 Restart=always

@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest a new capability or UX improvement for OllaLink
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Mobile UI / UX
+        - On-Device Inference (llama.rn / OCI)
+        - Desktop Bridge (macOS / Windows / Linux)
+        - Relay & E2EE Protocol
+        - Packaging / Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the workflow or limitation you want to solve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should this work while staying aligned with OllaLink's minimalist design and security model?
+    validations:
+      required: true

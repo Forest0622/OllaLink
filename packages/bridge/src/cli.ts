@@ -6,6 +6,25 @@ import { getLanIpv4Addresses } from './mdns/advertiser.js';
 import { BridgeStore } from './pairing/store.js';
 import { BRIDGE_VERSION, BridgeServer } from './server/ws-server.js';
 
+function printHelp(): void {
+  console.log(`OllaLink Bridge v${BRIDGE_VERSION}
+
+Usage:
+  ollalink-bridge [start] [options]
+  ollalink-bridge pair --remote --relay <wss://...>
+  ollalink-bridge devices [list | revoke <mobileId>]
+
+Options:
+  --port <port>      Listen port (default: 11435, env: OLLALINK_PORT)
+  --name <name>      Host display name (env: OLLALINK_NAME)
+  --relay <wss://>   Zero-knowledge Cloudflare Workers Relay URL (env: OLLALINK_RELAY_URL)
+  --no-mdns          Disable mDNS LAN advertisement
+  --remote           Generate a temporary remote pairing short code on startup
+  -v, --version      Print bridge version
+  -h, --help         Show this help message
+`);
+}
+
 function parseCliArgs(argv: string[]): {
   command: string;
   subcommand?: string;
@@ -15,6 +34,8 @@ function parseCliArgs(argv: string[]): {
   relay?: string;
   noMdns: boolean;
   remotePair: boolean;
+  showHelp: boolean;
+  showVersion: boolean;
 } {
   const args = argv.slice(2);
   let port: number | undefined;
@@ -22,6 +43,8 @@ function parseCliArgs(argv: string[]): {
   let relay: string | undefined;
   let noMdns = false;
   let remotePair = false;
+  let showHelp = false;
+  let showVersion = false;
   const positional: string[] = [];
 
   for (let i = 0; i < args.length; i++) {
@@ -36,7 +59,11 @@ function parseCliArgs(argv: string[]): {
       noMdns = true;
     } else if (arg === '--remote') {
       remotePair = true;
-    } else if (arg && !arg.startsWith('--')) {
+    } else if (arg === '--help' || arg === '-h') {
+      showHelp = true;
+    } else if (arg === '--version' || arg === '-v') {
+      showVersion = true;
+    } else if (arg && !arg.startsWith('-')) {
       positional.push(arg);
     }
   }
@@ -50,11 +77,21 @@ function parseCliArgs(argv: string[]): {
     relay,
     noMdns,
     remotePair,
+    showHelp,
+    showVersion,
   };
 }
 
 async function main(): Promise<void> {
   const cli = parseCliArgs(process.argv);
+  if (cli.showVersion) {
+    console.log(BRIDGE_VERSION);
+    return;
+  }
+  if (cli.showHelp) {
+    printHelp();
+    return;
+  }
   const config = resolveBridgeConfig({
     port: cli.port,
     displayName: cli.name,

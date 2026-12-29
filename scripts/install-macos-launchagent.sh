@@ -9,17 +9,40 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CLI_ENTRY="${REPO_ROOT}/packages/bridge/dist/cli.js"
-NODE_BIN="$(command -v node)"
 RELAY_URL="${1:-${OLLALINK_RELAY_URL:-}}"
 LABEL="dev.ollalink.bridge"
 PLIST_DIR="${HOME}/Library/LaunchAgents"
 PLIST_PATH="${PLIST_DIR}/${LABEL}.plist"
 LOG_DIR="${HOME}/.ollalink"
 
-if [[ ! -f "${CLI_ENTRY}" ]]; then
-  echo "Error: ${CLI_ENTRY} not found. Run 'pnpm build' first." >&2
-  exit 1
+# Support both standalone Release archive (./ollalink-bridge) and source checkout
+STANDALONE_BIN=""
+if [[ -x "${SCRIPT_DIR}/ollalink-bridge" ]]; then
+  STANDALONE_BIN="${SCRIPT_DIR}/ollalink-bridge"
+elif [[ -x "${REPO_ROOT}/ollalink-bridge" ]]; then
+  STANDALONE_BIN="${REPO_ROOT}/ollalink-bridge"
+fi
+
+if [[ -n "${STANDALONE_BIN}" ]]; then
+  WORKDIR="$(dirname "${STANDALONE_BIN}")"
+  PROGRAM_ARGS_XML="    <string>${STANDALONE_BIN}</string>"
+else
+  CLI_ENTRY="${REPO_ROOT}/packages/bridge/dist/cli.cjs"
+  if [[ ! -f "${CLI_ENTRY}" ]]; then
+    CLI_ENTRY="${REPO_ROOT}/packages/bridge/dist/cli.js"
+  fi
+  if [[ ! -f "${CLI_ENTRY}" ]]; then
+    echo "Error: OllaLink Bridge binary not found (checked '${SCRIPT_DIR}/ollalink-bridge' and '${REPO_ROOT}/packages/bridge/dist/cli.js'). Run 'pnpm build' or download a Release package." >&2
+    exit 1
+  fi
+  NODE_BIN="$(command -v node || true)"
+  if [[ -z "${NODE_BIN}" ]]; then
+    echo "Error: 'node' binary not found in PATH. Install Node.js 22+ or use the standalone Release archive." >&2
+    exit 1
+  fi
+  WORKDIR="${REPO_ROOT}"
+  PROGRAM_ARGS_XML="    <string>${NODE_BIN}</string>
+    <string>${CLI_ENTRY}</string>"
 fi
 
 mkdir -p "${PLIST_DIR}" "${LOG_DIR}"
@@ -40,11 +63,10 @@ cat > "${PLIST_PATH}" <<EOF
   <string>${LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>${NODE_BIN}</string>
-    <string>${CLI_ENTRY}</string>
+${PROGRAM_ARGS_XML}
   </array>
   <key>WorkingDirectory</key>
-  <string>${REPO_ROOT}</string>
+  <string>${WORKDIR}</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>

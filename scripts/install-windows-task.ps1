@@ -30,19 +30,39 @@ $ErrorActionPreference = 'Stop'
 $TaskName = 'OllaLinkBridge'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = (Resolve-Path (Join-Path $ScriptDir '..')).Path
-$CliEntry = Join-Path $RepoRoot 'packages\bridge\dist\cli.js'
 
-if (-not (Test-Path -LiteralPath $CliEntry)) {
-  Write-Error "Bridge build artifact not found at '$CliEntry'. Run 'pnpm build' first."
-  exit 1
+# Support both standalone Release archive (.\ollalink-bridge.exe) and source checkout
+$StandaloneBin = $null
+if (Test-Path -LiteralPath (Join-Path $ScriptDir 'ollalink-bridge.exe')) {
+  $StandaloneBin = Join-Path $ScriptDir 'ollalink-bridge.exe'
+} elseif (Test-Path -LiteralPath (Join-Path $RepoRoot 'ollalink-bridge.exe')) {
+  $StandaloneBin = Join-Path $RepoRoot 'ollalink-bridge.exe'
 }
 
-$NodeCmd = Get-Command node -ErrorAction SilentlyContinue
-if (-not $NodeCmd) {
-  Write-Error "Node.js ('node') was not found in PATH. Install Node.js 22+ and try again."
-  exit 1
+$WorkDir = $RepoRoot
+$ExecBin = $null
+$BaseArgs = @()
+
+if ($StandaloneBin) {
+  $WorkDir = Split-Path -Parent $StandaloneBin
+  $ExecBin = $StandaloneBin
+} else {
+  $CliEntry = Join-Path $RepoRoot 'packages\bridge\dist\cli.cjs'
+  if (-not (Test-Path -LiteralPath $CliEntry)) {
+    $CliEntry = Join-Path $RepoRoot 'packages\bridge\dist\cli.js'
+  }
+  if (-not (Test-Path -LiteralPath $CliEntry)) {
+    Write-Error "OllaLink Bridge binary not found (checked '$ScriptDir\ollalink-bridge.exe' and '$RepoRoot\packages\bridge\dist\cli.js'). Run 'pnpm build' or download a Release package."
+    exit 1
+  }
+  $NodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  if (-not $NodeCmd) {
+    Write-Error "Node.js ('node') was not found in PATH. Install Node.js 22+ or use the standalone Release archive."
+    exit 1
+  }
+  $ExecBin = $NodeCmd.Source
+  $BaseArgs = @($CliEntry)
 }
-$NodeBin = $NodeCmd.Source
 
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
   $DataDir = Join-Path $env:USERPROFILE '.ollalink'
@@ -73,15 +93,23 @@ if (-not [string]::IsNullOrWhiteSpace($OllamaModelsDir)) {
   $envLines.Add("`$env:OLLAMA_MODELS = '$(Escape-SingleQuotedPs $OllamaModelsDir.Trim())'")
 }
 
-$extraCliArgs = if ($NoMdns) { ", '--no-mdns'" } else { '' }
+$argTokens = New-Object System.Collections.Generic.List[string]
+foreach ($a in $BaseArgs) {
+  $argTokens.Add("'$(Escape-SingleQuotedPs $a)'")
+}
+if ($NoMdns) {
+  $argTokens.Add("'--no-mdns'")
+}
+$cliArgsExpr = "@($($argTokens -join ', '))"
+
 $launcherContent = @"
 `$ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 `$OutputEncoding = [System.Text.Encoding]::UTF8
 $($envLines -join "`r`n")
-Set-Location -LiteralPath '$(Escape-SingleQuotedPs $RepoRoot)'
-`$cliArgs = @('$(Escape-SingleQuotedPs $CliEntry)'$extraCliArgs)
-& '$(Escape-SingleQuotedPs $NodeBin)' @cliArgs 1>> '$(Escape-SingleQuotedPs $StdoutLog)' 2>> '$(Escape-SingleQuotedPs $StderrLog)'
+Set-Location -LiteralPath '$(Escape-SingleQuotedPs $WorkDir)'
+`$cliArgs = $cliArgsExpr
+& '$(Escape-SingleQuotedPs $ExecBin)' @cliArgs 1>> '$(Escape-SingleQuotedPs $StdoutLog)' 2>> '$(Escape-SingleQuotedPs $StderrLog)'
 "@
 
 Set-Content -LiteralPath $LauncherPath -Value $launcherContent -Encoding UTF8
@@ -96,7 +124,7 @@ if ($existingTask) {
 
 $psExe = (Get-Command powershell.exe).Source
 $taskArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$LauncherPath`""
-$action = New-ScheduledTaskAction -Execute $psExe -Argument $taskArgs -WorkingDirectory $RepoRoot
+$action = New-ScheduledTaskAction -Execute $psExe -Argument $taskArgs -WorkingDirectory $WorkDir
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet `
   -AllowStartIfOnBatteries `

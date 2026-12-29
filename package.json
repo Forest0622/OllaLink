@@ -2,7 +2,7 @@
   "name": "ollalink",
   "version": "0.4.0",
   "private": true,
-  "description": "Hybrid-architecture open-source mobile client for Ollama (On-Device + VPN-free E2EE Remote Mac).",
+  "description": "Hybrid-architecture open-source mobile client for Ollama (On-Device + VPN-free E2EE Remote Bridge for macOS, Windows & Linux).",
   "license": "MIT",
   "engines": {
     "node": ">=22.0.0"
@@ -11,6 +11,7 @@
     "dev:bridge": "pnpm --filter @ollalink/bridge dev",
     "dev:mobile": "pnpm --filter @ollalink/mobile start",
     "build": "pnpm -r --filter \"./packages/*\" build",
+    "build:bridge:release": "node scripts/build-bridge-release.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --filter \"./packages/*\" test"
   },

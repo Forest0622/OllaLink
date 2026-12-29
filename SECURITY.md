@@ -26,13 +26,15 @@ OllaLink 的默认部署不要求将本机 Ollama 暴露到局域网或公网。
 
 ### 4. 零知识中继边界
 
-使用部署在 Cloudflare Workers 上的 `@ollalink/relay` 时，中继端只能看到 `roomId`、不透明密文以及首次跨网配对用的临时短码。Prompt、模型输出、模型名称与图片附件均在移动端与 Mac Bridge 之间端到端加密。
+使用部署在 Cloudflare Workers 上的 `@ollalink/relay` 时，中继端只能看到 `roomId`、不透明密文以及首次跨网配对用的临时短码。Prompt、模型输出、模型名称与图片附件均在移动端与桌面 Bridge（macOS / Windows / Linux）之间端到端加密。
 
 ### 5. 凭证存储与即时吊销
 
 - **移动端**：设备标识与桥接密钥存储在 iOS Keychain / Android Keystore（`expo-secure-store`），不写入 SQLite 或日志。
-- **macOS**：桥接身份与受信任设备表存储在 `~/.ollalink/`（目录 `0700`，文件 `0600`）。
-- **吊销**：在移动端「设置」中解除配对会删除本地 Keychain 密钥；在 Mac 端执行 `node packages/bridge/dist/cli.js devices revoke <mobileId>` 会立即移除信任记录、断开该设备的活动会话并作废其所有 Blob 下载票据。
+- **桌面端 Bridge**：
+  - **macOS / Linux**：桥接身份与受信任设备表存储在 `~/.ollalink/`（目录 `0700`，文件 `0600`）。
+  - **Windows**：存储在 `%USERPROFILE%\.ollalink\`（兼容 `%LOCALAPPDATA%\OllaLink\`），采用临时文件重试机制保障 NTFS 原子写入，避免异常断电导致凭证损坏。
+- **吊销**：在移动端「设置」中解除配对会删除本地 Keychain 密钥；在主机端执行 `ollalink-bridge devices revoke <mobileId>`（或 `node packages/bridge/dist/cli.cjs devices revoke <mobileId>`）会立即移除信任记录、断开该设备的活动会话并作废其所有 Blob 下载票据。
 
 ## 漏洞反馈
 
