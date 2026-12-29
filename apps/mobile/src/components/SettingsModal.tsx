@@ -11,8 +11,22 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Cpu, Globe, HardDrive, Info, Laptop, RefreshCw, SlidersHorizontal, SunMoon, X } from 'lucide-react-native';
+import {
+  Cpu,
+  Globe,
+  HardDrive,
+  Info,
+  Laptop,
+  Monitor,
+  RefreshCw,
+  Server,
+  SlidersHorizontal,
+  SunMoon,
+  X,
+} from 'lucide-react-native';
+import type { HostPlatform } from '@ollalink/protocol';
 import { useAppStore } from '../state/useAppStore';
+import { formatHostPlatformLabel } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import {
@@ -23,6 +37,24 @@ import {
   formatContextLabel,
   type ThemePreference,
 } from '../theme/tokens';
+
+function HostPlatformIcon({
+  platform,
+  color,
+  size = 17,
+}: {
+  platform?: HostPlatform | null;
+  color: string;
+  size?: number;
+}) {
+  if (platform === 'windows') {
+    return <Monitor size={size} strokeWidth={1.75} color={color} />;
+  }
+  if (platform === 'linux') {
+    return <Server size={size} strokeWidth={1.75} color={color} />;
+  }
+  return <Laptop size={size} strokeWidth={1.75} color={color} />;
+}
 
 export function SettingsModal() {
   const { colors } = useTheme();
@@ -280,11 +312,11 @@ export function SettingsModal() {
             </View>
           </View>
 
-          {/* Remote Mac Compute & VRAM Management (Phase 4) */}
+          {/* Remote Host Compute & VRAM Management (Phase 4) */}
           {connectionStatus === 'connected' && activeBridge ? (
             <>
               <Text style={[styles.sectionHeader, { color: colors.text.muted }]}>
-                远程 Mac 算力与显存
+                远程主机算力与显存
               </Text>
               <View
                 style={[
@@ -313,6 +345,9 @@ export function SettingsModal() {
                 </View>
 
                 <Text style={[styles.monoMeta, { color: colors.text.secondary }]}>
+                  {activeBridge.hostPlatform && activeBridge.hostPlatform !== 'unknown'
+                    ? `${formatHostPlatformLabel(activeBridge.hostPlatform)} · `
+                    : ''}
                   通道：{activeBridge.channel === 'relay' ? '零知识加密中继' : '局域网直连'}
                   {macSystemStatus?.rttMs ? ` · ${macSystemStatus.rttMs} ms` : ''}
                   {macSystemStatus?.ollamaVersion ? ` · Ollama ${macSystemStatus.ollamaVersion}` : ''}
@@ -358,7 +393,7 @@ export function SettingsModal() {
                   })
                 ) : (
                   <Text style={[styles.rowSub, { color: colors.text.muted }]}>
-                    当前 Mac 内存中无常驻模型（发送对话后将按需加载）。
+                    当前主机内存中无常驻模型（发送对话后将按需加载）。
                   </Text>
                 )}
               </View>
@@ -380,11 +415,15 @@ export function SettingsModal() {
           >
             {pairedBridges.length === 0 ? (
               <Text style={[styles.rowSub, { color: colors.text.secondary }]}>
-                暂无已配对的 Mac 设备，可点击主界面顶部状态胶囊自动发现局域网 Mac。
+                暂无已配对的远程主机，可点击主界面顶部状态胶囊自动发现局域网主机。
               </Text>
             ) : (
               pairedBridges.map((bridge, idx) => {
                 const isConnected = activeBridge?.bridgeId === bridge.bridgeId;
+                const platformPrefix =
+                  bridge.hostPlatform && bridge.hostPlatform !== 'unknown'
+                    ? `${formatHostPlatformLabel(bridge.hostPlatform)} · `
+                    : '';
                 return (
                   <View
                     key={bridge.bridgeId}
@@ -398,12 +437,16 @@ export function SettingsModal() {
                       },
                     ]}
                   >
-                    <Laptop size={17} strokeWidth={1.75} color={colors.text.primary} />
+                    <HostPlatformIcon
+                      platform={bridge.hostPlatform}
+                      color={colors.text.primary}
+                    />
                     <View style={styles.pairedMeta}>
                       <Text style={[styles.rowTitle, { color: colors.text.primary }]}>
                         {bridge.displayName}
                       </Text>
                       <Text style={[styles.monoMeta, { color: colors.text.secondary }]}>
+                        {platformPrefix}
                         {isConnected
                           ? `${activeBridge?.channel === 'relay' ? '中继' : '局域网'} · 在线${activeBridge?.e2eeEnabled ? ' · E2EE' : ''}`
                           : bridge.relayRoomId
@@ -452,7 +495,7 @@ export function SettingsModal() {
               </View>
             </View>
             <Text style={[styles.rowSub, { color: colors.text.secondary }]}>
-              填入您部署的 Cloudflare Workers 中继地址（wss://...），离开 Wi-Fi 切到 5G 时自动无缝加密回连 Mac。
+              填入您部署的 Cloudflare Workers 中继地址（wss://...），离开 Wi-Fi 切到 5G 时自动无缝加密回连远程主机。
             </Text>
             <TextInput
               value={relayDraft}
@@ -474,7 +517,7 @@ export function SettingsModal() {
             />
 
             <Text style={[styles.fieldLabel, { color: colors.text.secondary }]}>
-              自定义模型镜像源（可选，留空默认直连并优先走 Mac 局域网加速）
+              自定义模型镜像源（可选，留空默认直连并优先走主机局域网加速）
             </Text>
             <TextInput
               value={mirrorDraft}
@@ -607,7 +650,7 @@ export function SettingsModal() {
               <Info size={17} strokeWidth={1.75} color={colors.text.secondary} />
               <View style={styles.rowTitleGroup}>
                 <Text style={[styles.rowTitle, { color: colors.text.primary }]}>OllaLink</Text>
-                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>v0.3.0</Text>
+                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>v0.4.0</Text>
               </View>
             </View>
             <Text style={[styles.rowSub, { color: colors.text.secondary }]}>

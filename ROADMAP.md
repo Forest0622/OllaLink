@@ -4,6 +4,17 @@
 >
 > **执行顺序**：严格按 **Stage 1（路线 B）→ Stage 2（路线 C）→ Stage 3（路线 D）→ Stage 4（路线 A）** 顺序推进，每个 Stage 完成验收并打版本标签后再进入下一阶段。
 
+## 本地实测环境矩阵与联调要点
+
+本机已具备完整的跨平台测试环境，各阶段开发与验证直接依托以下环境闭环推进：
+
+| 目标平台 | 本地环境 | 推荐网络与测试配置 | 说明与边界 |
+| :--- | :--- | :--- | :--- |
+| **macOS & iOS/iPadOS** | macOS 宿主机 + iPhone / iPad 真机 | 同 Wi-Fi 局域网 + 5G 蜂窝切网测试 | 主开发环境与真机验收基线 |
+| **Windows 11** | VMware Fusion 虚拟机 | 网卡切换为 **桥接模式（Bridged · Wi-Fi）**；虚拟机内 Ollama 拉取极轻量模型（如 `qwen2.5:0.5b`）CPU 实测 | 桥接后与 iPhone 同网段，可 100% 实测 mDNS 发现、6 位码配对、防火墙与后台自启；x64 正式安装包由 GitHub Actions `windows-latest` 构建 |
+| **Linux (CentOS 9)** | VMware Fusion 虚拟机（CentOS Stream 9） | 网卡切换为 **桥接模式（Bridged · Wi-Fi）**；实测 `systemd` 服务与 `firewalld`（放行 `11435/tcp` 与 `mdns`） | 可 100% 实测 Linux `systemd`、模型目录探测与 iPhone 跨机局域网配对；x64/arm64 正式包由 GitHub Actions 构建 |
+| **Android** | Android Studio Emulator（建议 `arm64-v8a` 镜像） | 1）Relay 远程路径与 E2EE 可直接全量实测；<br>2）局域网直连可用宿主机映射地址 `10.0.2.2:11435` 验证 `network_security_config.xml` 与 `/blobs/:ticket`；<br>3）端侧 `llama.rn` 可用 `0.5b–1.5b` 小模型实测 | 模拟器处于虚拟 NAT 子网（`10.0.2.x`），无法接收宿主机局域网 mDNS 组播；`NsdManager` 局域网广播发现需后续有条件时在安卓真机做一次补充回归 |
+
 ```mermaid
 flowchart LR
     S0["基线 v0.3.0\nPhase 1–4 完成\n(macOS + iOS/iPadOS)"]
@@ -30,7 +41,7 @@ flowchart LR
 | **B-2** | `packages/bridge/src/config.ts` | 1）默认设备名按平台兜底（避免在 Windows/Linux 上回退为 `'Mac'`，改为 `os.hostname() \|\| 'OllaLink Host'`）；<br>2）Linux 模型缓存目录自动探测顺序：`OLLAMA_MODELS` → `~/.ollama/models` → `/usr/share/ollama/.ollama/models`（适配官方 Linux `systemd` Ollama 服务）；<br>3）Windows 数据目录兼容 `%USERPROFILE%\.ollalink`（或 `%LOCALAPPDATA%\OllaLink`）。 |
 | **B-3** | `packages/bridge/src/pairing/manager.ts` | 补齐跨平台配对通知与终端展示：macOS 保留 `osascript`；Linux 支持可选 `notify-send`（不存在时静默降级）；Windows 支持 PowerShell 轻量通知或高亮终端框；CLI 启动提示语去除 macOS 硬编码描述。 |
 | **B-4** | `packages/bridge/src/pairing/store.ts` | 验证 Windows NTFS 原子写（`renameSync` 覆盖已存在文件行为）及路径分隔符兼容性，补充跨平台单测。 |
-| **B-5** | `scripts/` 后台自启与防火墙脚本 | 新增：<br>• `scripts/install-windows-task.ps1` / `uninstall-windows-task.ps1`（注册 Windows Scheduled Task 开机后台启动 + 可选放行局域网入站 TCP `11435` & UDP `5353` 防火墙规则）<br>• `scripts/install-linux-systemd.sh` / `uninstall-linux-systemd.sh`（注册 `systemd --user` 或系统服务，`Restart=always`） |
+| **B-5** | `scripts/` 后台自启与防火墙脚本 | 新增：<br>• `scripts/install-windows-task.ps1` / `uninstall-windows-task.ps1`（注册 Windows Scheduled Task 开机后台启动 + 可选放行局域网入站 TCP `11435` & UDP `5353` 防火墙规则）<br>• `scripts/install-linux-systemd.sh` / `uninstall-linux-systemd.sh`（注册 `systemd --user` 或系统服务，`Restart=always`，兼容 CentOS/RHEL `firewalld` 与 Debian/Ubuntu `ufw` 放行提示） |
 | **B-6** | `apps/mobile/src/` 远程主机文案泛化 | 保持 `DESIGN_SYSTEM.md` 极简风格不变，在协议/UI 中允许展示远程主机真实名称与平台类型（如 `Mac` / `PC` / `Linux`），当连接 Windows 或 Linux 主机时不再硬编码显示“Mac”。 |
 
 ### 1.3 验收标准（Exit Criteria）
@@ -116,10 +127,10 @@ flowchart LR
 | **A-5** | `.github/workflows/release.yml` & 签名配置 | 跑通 `npx expo prebuild --platform android` 与 Gradle Release 构建，配置签名密钥（GitHub Secrets 管理 Keystore），产出 `OllaLink-v1.2.0-android-arm64-v8a.apk`（及可选 universal APK）自动挂载至 GitHub Release 并更新 `SHA256SUMS.txt`。 |
 
 ### 4.3 验收标准（Exit Criteria）
-- [ ] Android 真机（Android 12–15）通过 Release APK 安装后，同一 Wi-Fi 下 3 秒内通过 mDNS 发现桌面 Bridge 并完成 6 位码配对。
-- [ ] 切换 5G 蜂窝网络自动回落至 Cloudflare Relay，E2EE 加密对话与远程算力控制正常。
-- [ ] 飞行模式下端侧 `llama.rn` 离线推理稳定运行（无闪退、无卡死，吞吐速度达到合理水平），OCI v2 / 局域网 Blob 代理下载与 SHA-256 校验通过。
-- [ ] 全面屏导航栏、键盘避让、系统返回键、浅/深色跟随系统均无视觉错位。
+- [ ] Android Studio 模拟器（`arm64-v8a`）安装 Release APK 后：通过 Cloudflare Relay 远程配对/E2EE 对话正常；通过 `10.0.2.2:11435` 验证局域网 `ws://` 与 `/blobs/:ticket` 传输正常（`network_security_config.xml` 生效且公网保持严格 TLS）。
+- [ ] 模拟器飞行模式下端侧 `llama.rn` 离线推理稳定运行（轻量模型流畅输出、无闪退），OCI v2 拉取与 SHA-256 校验通过。
+- [ ] 全面屏导航栏、键盘避让、系统返回键（`BackHandler`）、浅/深色跟随系统均无视觉错位。
+- [ ] （如有安卓真机补充回归）同一 Wi-Fi 下 3 秒内通过 `NsdManager` mDNS 发现桌面 Bridge 并完成 6 位码配对。
 - [ ] `v1.2.0` GitHub Release 完整包含 **iOS/iPadOS `.ipa` + Android `.apk` + macOS / Windows / Linux Bridge 安装包 + `SHA256SUMS.txt`**。
 
 ---

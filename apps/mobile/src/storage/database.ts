@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
-import type { CanonicalRole, ProviderKind } from '@ollalink/protocol';
+import type { CanonicalRole, HostPlatform, ProviderKind } from '@ollalink/protocol';
+import { normalizeHostPlatform } from '../theme/host';
 
 export interface ConversationRecord {
   id: string;
@@ -27,6 +28,7 @@ export interface MessageRecord {
 export interface PairedBridgeRecord {
   bridgeId: string;
   displayName: string;
+  hostPlatform?: HostPlatform | null;
   lanHost: string;
   lanPort: number;
   fingerprint: string;
@@ -92,6 +94,7 @@ export function initDatabase(): void {
     CREATE TABLE IF NOT EXISTS paired_bridges (
       bridge_id TEXT PRIMARY KEY NOT NULL,
       display_name TEXT NOT NULL,
+      host_platform TEXT,
       lan_host TEXT NOT NULL,
       lan_port INTEGER NOT NULL,
       fingerprint TEXT NOT NULL,
@@ -126,6 +129,11 @@ export function initDatabase(): void {
   }
   try {
     db.execSync('ALTER TABLE paired_bridges ADD COLUMN relay_url TEXT');
+  } catch {
+    // Column already exists
+  }
+  try {
+    db.execSync('ALTER TABLE paired_bridges ADD COLUMN host_platform TEXT');
   } catch {
     // Column already exists
   }
@@ -315,6 +323,7 @@ export function listPairedBridges(): PairedBridgeRecord[] {
   const rows = getDb().getAllSync<{
     bridge_id: string;
     display_name: string;
+    host_platform: string | null;
     lan_host: string;
     lan_port: number;
     fingerprint: string;
@@ -327,6 +336,7 @@ export function listPairedBridges(): PairedBridgeRecord[] {
   return rows.map((r) => ({
     bridgeId: r.bridge_id,
     displayName: r.display_name,
+    hostPlatform: normalizeHostPlatform(r.host_platform) ?? null,
     lanHost: r.lan_host,
     lanPort: r.lan_port,
     fingerprint: r.fingerprint,
@@ -340,10 +350,11 @@ export function listPairedBridges(): PairedBridgeRecord[] {
 export function upsertPairedBridge(bridge: PairedBridgeRecord): void {
   getDb().runSync(
     `INSERT INTO paired_bridges (
-       bridge_id, display_name, lan_host, lan_port, fingerprint, relay_room_id, relay_url, last_seen_at, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       bridge_id, display_name, host_platform, lan_host, lan_port, fingerprint, relay_room_id, relay_url, last_seen_at, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(bridge_id) DO UPDATE SET
        display_name = excluded.display_name,
+       host_platform = COALESCE(excluded.host_platform, paired_bridges.host_platform),
        lan_host = CASE WHEN excluded.lan_host != '' THEN excluded.lan_host ELSE paired_bridges.lan_host END,
        lan_port = CASE WHEN excluded.lan_port > 0 THEN excluded.lan_port ELSE paired_bridges.lan_port END,
        fingerprint = excluded.fingerprint,
@@ -353,6 +364,7 @@ export function upsertPairedBridge(bridge: PairedBridgeRecord): void {
     [
       bridge.bridgeId,
       bridge.displayName,
+      bridge.hostPlatform ?? null,
       bridge.lanHost,
       bridge.lanPort,
       bridge.fingerprint,

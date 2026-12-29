@@ -325,6 +325,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         upsertPairedBridge({
           ...existing,
           displayName: patch.displayName,
+          hostPlatform: patch.hostPlatform ?? existing.hostPlatform ?? null,
           fingerprint: patch.fingerprint,
           relayRoomId: patch.relayRoomId ?? existing.relayRoomId ?? null,
           relayUrl: patch.relayUrl ?? existing.relayUrl ?? null,
@@ -353,6 +354,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               const updated: PairedBridgeRecord = {
                 ...paired,
                 displayName: discovered.name,
+                hostPlatform: discovered.hostPlatform ?? paired.hostPlatform ?? null,
                 lanHost: discovered.host,
                 lanPort: discovered.port,
                 lastSeenAt: Date.now(),
@@ -432,6 +434,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const updated: PairedBridgeRecord = {
         ...existing,
         displayName: mac.name,
+        hostPlatform: mac.hostPlatform ?? existing.hostPlatform ?? null,
         lanHost: mac.host,
         lanPort: mac.port,
         lastSeenAt: Date.now(),
@@ -453,7 +456,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         isPairingBusy: false,
         pendingPairing: null,
-        pairingError: err instanceof Error ? err.message : '无法连接到 Mac Bridge',
+        pairingError: err instanceof Error ? err.message : '无法连接到远程主机',
       });
     }
   },
@@ -510,6 +513,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       upsertPairedBridge({
         ...bridge,
         displayName: info.displayName,
+        hostPlatform: info.hostPlatform ?? bridge.hostPlatform ?? null,
         fingerprint: info.fingerprint,
         relayRoomId: info.relayRoomId ?? bridge.relayRoomId ?? null,
         relayUrl: info.relayUrl ?? bridge.relayUrl ?? null,
@@ -518,7 +522,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ pairedBridges: listPairedBridges(), pairingError: null });
     } catch (err) {
       set({
-        pairingError: err instanceof Error ? err.message : '无法重连至 Mac',
+        pairingError: err instanceof Error ? err.message : '无法重连至远程主机',
       });
     }
   },
@@ -595,7 +599,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!model || get().connectionStatus !== 'connected' || get().remotePullTask) return;
 
     set({
-      remotePullTask: { model, status: '正在向 Mac 发起拉取…' },
+      remotePullTask: { model, status: '正在向远程主机发起拉取…' },
       remotePullError: null,
     });
 
@@ -620,7 +624,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await Promise.all([get().refreshRemoteModels(), get().refreshMacSystemStatus()]);
     } catch (err) {
       activeRemotePullAbort = null;
-      const msg = err instanceof Error ? err.message : 'Mac 远程拉取模型失败';
+      const msg = err instanceof Error ? err.message : '远程主机拉取模型失败';
       set({
         remotePullTask: null,
         remotePullError: msg === '已取消拉取' ? null : msg,

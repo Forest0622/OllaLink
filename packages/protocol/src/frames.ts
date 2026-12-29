@@ -5,6 +5,8 @@ export const MDNS_SERVICE_TYPE = 'ollalink' as const;
 export const MDNS_BONJOUR_TYPE = '_ollalink._tcp' as const;
 export const DEFAULT_BRIDGE_PORT = 11435 as const;
 
+export const HostPlatformSchema = z.enum(['macos', 'windows', 'linux', 'unknown']);
+
 export const CanonicalMessageSchema = z.object({
   role: z.enum(['system', 'user', 'assistant']),
   content: z.string(),
@@ -139,6 +141,7 @@ export const BridgeFrameSchema = z.discriminatedUnion('type', [
     sessionId: z.string().min(8).max(128),
     bridgeId: z.string().min(8).max(128),
     bridgeName: z.string().min(1).max(128),
+    bridgePlatform: HostPlatformSchema.optional(),
     bridgeFingerprint: z.string().min(8).max(64),
     bridgeEphPub: z.string().regex(/^[0-9a-f]{64}$/i),
     serverNonce: z.string().regex(/^[0-9a-f]{32,64}$/i),
@@ -149,6 +152,7 @@ export const BridgeFrameSchema = z.discriminatedUnion('type', [
     sessionId: z.string().min(8).max(128),
     bridgeId: z.string().min(8).max(128),
     bridgeName: z.string().min(1).max(128),
+    bridgePlatform: HostPlatformSchema.optional(),
     bridgeFingerprint: z.string().min(8).max(64),
     bridgeProof: z.string().regex(/^[0-9a-f]{64}$/i),
     ollamaOnline: z.boolean(),
@@ -167,6 +171,7 @@ export const BridgeFrameSchema = z.discriminatedUnion('type', [
     sessionId: z.string().min(8).max(128),
     bridgeId: z.string().min(8).max(128),
     bridgeName: z.string().min(1).max(128),
+    bridgePlatform: HostPlatformSchema.optional(),
     bridgeFingerprint: z.string().min(8).max(64),
     serverNonce: z.string().regex(/^[0-9a-f]{32,64}$/i),
     bridgeEphPub: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
@@ -176,6 +181,7 @@ export const BridgeFrameSchema = z.discriminatedUnion('type', [
     sessionId: z.string().min(8).max(128),
     bridgeId: z.string().min(8).max(128),
     bridgeName: z.string().min(1).max(128),
+    bridgePlatform: HostPlatformSchema.optional(),
     bridgeFingerprint: z.string().min(8).max(64),
     ollamaOnline: z.boolean(),
     bridgeVersion: z.string(),
@@ -200,6 +206,7 @@ export const BridgeFrameSchema = z.discriminatedUnion('type', [
     ollamaOnline: z.boolean(),
     ollamaVersion: z.string().optional(),
     bridgeVersion: z.string(),
+    hostPlatform: HostPlatformSchema.optional(),
     via: z.enum(['lan', 'relay']),
     runningModels: z.array(RunningModelInfoSchema),
   }),

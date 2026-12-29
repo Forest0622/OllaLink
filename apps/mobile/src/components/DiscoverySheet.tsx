@@ -14,12 +14,31 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { ArrowLeft, Laptop, RefreshCw, X } from 'lucide-react-native';
-import { DEFAULT_BRIDGE_PORT } from '@ollalink/protocol';
+import { ArrowLeft, Laptop, Monitor, RefreshCw, Server, X } from 'lucide-react-native';
+import { DEFAULT_BRIDGE_PORT, type HostPlatform } from '@ollalink/protocol';
 import { useAppStore } from '../state/useAppStore';
+import { formatHostPlatformLabel } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII } from '../theme/tokens';
+
+function HostPlatformIcon({
+  platform,
+  color,
+  size = 18,
+}: {
+  platform?: HostPlatform | null;
+  color: string;
+  size?: number;
+}) {
+  if (platform === 'windows') {
+    return <Monitor size={size} strokeWidth={1.75} color={color} />;
+  }
+  if (platform === 'linux') {
+    return <Server size={size} strokeWidth={1.75} color={color} />;
+  }
+  return <Laptop size={size} strokeWidth={1.75} color={color} />;
+}
 
 export function DiscoverySheet() {
   const { colors } = useTheme();
@@ -170,7 +189,7 @@ export function DiscoverySheet() {
               </Pressable>
             ) : (
               <Text style={[styles.title, { color: colors.text.primary }]}>
-                连接 Mac
+                连接远程主机
               </Text>
             )}
 
@@ -193,7 +212,7 @@ export function DiscoverySheet() {
                 {pendingPairing.bridgeName}
               </Text>
               <Text style={[styles.otpSubtitle, { color: colors.text.secondary }]}>
-                请输入 Mac 终端或系统通知中显示的 6 位确认码
+                请输入主机终端或系统通知中显示的 6 位确认码
               </Text>
 
               <Pressable
@@ -309,6 +328,10 @@ export function DiscoverySheet() {
                   {discoveredMacs.map((mac) => {
                     const isPaired = pairedBridges.some((b) => b.bridgeId === mac.bridgeId);
                     const isConnected = activeBridge?.bridgeId === mac.bridgeId;
+                    const platformPrefix =
+                      mac.hostPlatform && mac.hostPlatform !== 'unknown'
+                        ? `${formatHostPlatformLabel(mac.hostPlatform)} · `
+                        : '';
                     return (
                       <Pressable
                         key={mac.bridgeId}
@@ -323,17 +346,20 @@ export function DiscoverySheet() {
                           pressed && { opacity: 0.72 },
                         ]}
                       >
-                        <Laptop size={18} strokeWidth={1.75} color={colors.text.primary} />
+                        <HostPlatformIcon
+                          platform={mac.hostPlatform}
+                          color={colors.text.primary}
+                        />
                         <View style={styles.deviceMeta}>
                           <Text style={[styles.deviceName, { color: colors.text.primary }]}>
                             {mac.name}
                           </Text>
                           <Text style={[styles.deviceSub, { color: colors.text.secondary }]}>
                             {isConnected
-                              ? `已连接 · ${activeBridge?.channel === 'relay' ? '远程中继' : '局域网'}${activeBridge?.e2eeEnabled ? ' · E2EE' : ''} · ${mac.host}`
+                              ? `${platformPrefix}已连接 · ${activeBridge?.channel === 'relay' ? '远程中继' : '局域网'}${activeBridge?.e2eeEnabled ? ' · E2EE' : ''} · ${mac.host}`
                               : isPaired
-                                ? `已配对 · 局域网已发现 · ${mac.host}`
-                                : `局域网已发现 · ${mac.host}`}
+                                ? `${platformPrefix}已配对 · 局域网已发现 · ${mac.host}`
+                                : `${platformPrefix}局域网已发现 · ${mac.host}`}
                           </Text>
                         </View>
                         {isConnected && (
@@ -359,46 +385,55 @@ export function DiscoverySheet() {
                   ]}
                 >
                   <Text style={[styles.emptyTitle, { color: colors.text.primary }]}>
-                    暂未发现 Mac 设备
+                    暂未发现局域网主机
                   </Text>
                   <Text style={[styles.emptyDesc, { color: colors.text.secondary }]}>
-                    请确保手机与 Mac 处于同一 Wi-Fi，并在 Mac 终端运行 pnpm dev:bridge。
+                    请确保手机与电脑主机（macOS / Windows / Linux）处于同一 Wi-Fi，并在主机终端运行 OllaLink Bridge。
                   </Text>
                 </View>
               )}
 
-              {/* Previously paired Macs not currently in mDNS results */}
+              {/* Previously paired hosts not currently in mDNS results */}
               {pairedBridges
                 .filter((b) => !discoveredMacs.some((d) => d.bridgeId === b.bridgeId))
-                .map((bridge) => (
-                  <Pressable
-                    key={bridge.bridgeId}
-                    onPress={() => void connectToPairedBridge(bridge)}
-                    style={({ pressed }) => [
-                      styles.deviceCard,
-                      {
-                        backgroundColor: colors.bg.canvas,
-                        borderColor: colors.border.hairline,
-                        marginTop: 8,
-                      },
-                      pressed && { opacity: 0.72 },
-                    ]}
-                  >
-                    <Laptop size={18} strokeWidth={1.75} color={colors.text.secondary} />
-                    <View style={styles.deviceMeta}>
-                      <Text style={[styles.deviceName, { color: colors.text.primary }]}>
-                        {bridge.displayName}
-                      </Text>
-                      <Text style={[styles.deviceSub, { color: colors.text.muted }]}>
-                        {activeBridge?.bridgeId === bridge.bridgeId
-                          ? `已连接 · ${activeBridge.channel === 'relay' ? '远程中继' : '局域网'}${activeBridge.e2eeEnabled ? ' · E2EE' : ''}`
-                          : bridge.relayRoomId
-                            ? `已保存 · 支持 5G/外网加密中继`
-                            : `已保存 · ${bridge.lanHost}:${bridge.lanPort}`}
-                      </Text>
-                    </View>
-                  </Pressable>
-                ))}
+                .map((bridge) => {
+                  const platformPrefix =
+                    bridge.hostPlatform && bridge.hostPlatform !== 'unknown'
+                      ? `${formatHostPlatformLabel(bridge.hostPlatform)} · `
+                      : '';
+                  return (
+                    <Pressable
+                      key={bridge.bridgeId}
+                      onPress={() => void connectToPairedBridge(bridge)}
+                      style={({ pressed }) => [
+                        styles.deviceCard,
+                        {
+                          backgroundColor: colors.bg.canvas,
+                          borderColor: colors.border.hairline,
+                          marginTop: 8,
+                        },
+                        pressed && { opacity: 0.72 },
+                      ]}
+                    >
+                      <HostPlatformIcon
+                        platform={bridge.hostPlatform}
+                        color={colors.text.secondary}
+                      />
+                      <View style={styles.deviceMeta}>
+                        <Text style={[styles.deviceName, { color: colors.text.primary }]}>
+                          {bridge.displayName}
+                        </Text>
+                        <Text style={[styles.deviceSub, { color: colors.text.muted }]}>
+                          {activeBridge?.bridgeId === bridge.bridgeId
+                            ? `${platformPrefix}已连接 · ${activeBridge.channel === 'relay' ? '远程中继' : '局域网'}${activeBridge.e2eeEnabled ? ' · E2EE' : ''}`
+                            : bridge.relayRoomId
+                              ? `${platformPrefix}已保存 · 支持 5G/外网加密中继`
+                              : `${platformPrefix}已保存 · ${bridge.lanHost}:${bridge.lanPort}`}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
 
               {/* Remote short-code / URI pairing & AP-isolated manual LAN fallback */}
               <View style={[styles.fallbackDivider, { borderTopColor: colors.border.hairline }]}>
@@ -414,7 +449,7 @@ export function DiscoverySheet() {
                 {showManualFallback && (
                   <View style={styles.manualBox}>
                     <Text style={[styles.manualHint, { color: colors.text.muted }]}>
-                      远程跨网配对：在 Mac 终端运行 pair --remote，将短码（OLK-XXXX-XXXX）或 ollalink://pair 链接粘贴于此（免 VPN，端到端加密）：
+                      远程跨网配对：在主机终端运行 pair --remote，将短码（OLK-XXXX-XXXX）或 ollalink://pair 链接粘贴于此（免 VPN，端到端加密）：
                     </Text>
                     <TextInput
                       value={remoteInput}
@@ -470,7 +505,7 @@ export function DiscoverySheet() {
                     />
 
                     <Text style={[styles.manualHint, { color: colors.text.muted }]}>
-                      若同一局域网开启了 AP 隔离屏蔽 mDNS，可直接输入 Mac 局域网地址配对：
+                      若同一局域网开启了 AP 隔离屏蔽 mDNS，可直接输入主机局域网地址配对：
                     </Text>
                     <View style={styles.manualRow}>
                       <TextInput

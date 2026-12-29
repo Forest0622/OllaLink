@@ -1,5 +1,7 @@
 export type ProviderKind = 'on-device' | 'remote-mac';
 
+export type HostPlatform = 'macos' | 'windows' | 'linux' | 'unknown';
+
 export type ConnectionChannel = 'lan' | 'relay' | 'offline';
 
 export type CanonicalRole = 'system' | 'user' | 'assistant';

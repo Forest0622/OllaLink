@@ -27,6 +27,7 @@ import {
 import type { ProviderKind } from '@ollalink/protocol';
 import { formatDownloadSpeed, formatEtaSeconds } from '../registry/oci-client';
 import { useAppStore } from '../state/useAppStore';
+import { formatHostPlatformLabel, formatRemoteSegmentLabel } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII, formatBytes } from '../theme/tokens';
@@ -40,7 +41,7 @@ const QUICK_ON_DEVICE_MODELS = [
   { id: 'qwen3.5:4b', hint: '~2.7 GB · 旗舰端侧' },
   { id: 'qwen2.5:7b', hint: '~4.7 GB · 大体积（高内存）' },
   { id: 'llama3.1:8b', hint: '~4.9 GB · 大体积（高内存）' },
-  { id: 'qwen2.5:14b', hint: '~9.0 GB · 建议走远程 Mac' },
+  { id: 'qwen2.5:14b', hint: '~9.0 GB · 建议走远程主机' },
 ] as const;
 
 export function ModelPickerSheet() {
@@ -156,6 +157,8 @@ export function ModelPickerSheet() {
   });
 
   const pullPercent = activePull ? Math.round(activePull.progress * 100) : 0;
+  const remoteTabLabel = formatRemoteSegmentLabel(activeBridge?.hostPlatform);
+  const remoteHostName = activeBridge?.displayName ?? formatHostPlatformLabel(activeBridge?.hostPlatform);
   const pullPhaseLabel =
     activePull?.phase === 'verifying'
       ? '校验 SHA-256'
@@ -229,7 +232,7 @@ export function ModelPickerSheet() {
                       { color: selected ? colors.text.primary : colors.text.secondary },
                     ]}
                   >
-                    {kind === 'on-device' ? '手机本地' : '远程 Mac'}
+                    {kind === 'on-device' ? '手机本地' : remoteTabLabel}
                   </Text>
                 </Pressable>
               );
@@ -243,7 +246,7 @@ export function ModelPickerSheet() {
               onChangeText={setQuery}
               placeholder={
                 tab === 'remote-mac'
-                  ? '搜索或输入模型名远程让 Mac 拉取（如 qwen2.5vl:7b）…'
+                  ? '搜索或输入模型名让远程主机拉取（如 qwen2.5vl:7b）…'
                   : '输入模型名（如 qwen2.5:0.5b）或 HF 链接…'
               }
               placeholderTextColor={colors.text.muted}
@@ -284,7 +287,7 @@ export function ModelPickerSheet() {
                         },
                       ]}
                     >
-                      Mac 拉取
+                      远程拉取
                     </Text>
                   </Pressable>
                 ) : null}
@@ -363,7 +366,7 @@ export function ModelPickerSheet() {
                       {pendingPullPreflight.memory.totalDeviceMemoryBytes
                         ? `（设备总内存 ${formatBytes(pendingPullPreflight.memory.totalDeviceMemoryBytes)}）`
                         : ''}
-                      。在手机上运行可能触发系统内存回收闪退，建议选用更小量化档位或改走远程 Mac。
+                      。在手机上运行可能触发系统内存回收闪退，建议选用更小量化档位或改走远程主机。
                     </Text>
                     <View style={styles.preflightActions}>
                       <Pressable
@@ -388,7 +391,7 @@ export function ModelPickerSheet() {
                         ]}
                       >
                         <Text style={[styles.secondaryPillText, { color: colors.text.primary }]}>
-                          改用远程 Mac
+                          改用{remoteTabLabel}
                         </Text>
                       </Pressable>
                       <Pressable
@@ -566,7 +569,7 @@ export function ModelPickerSheet() {
                   <View style={styles.groupBlock}>
                     <Text style={[styles.groupHeader, { color: colors.text.muted }]}>
                       {connectionStatus === 'connected' && activeBridge?.channel === 'lan'
-                        ? '可拉取模型（已连 Mac · 自动启用局域网加速）'
+                        ? `可拉取模型（已连 ${remoteHostName} · 自动启用局域网加速）`
                         : '可直连拉取（支持任意 Ollama 模型名或 HF GGUF 链接）'}
                     </Text>
                     {availableSuggestions.map((item) => {
@@ -605,10 +608,10 @@ export function ModelPickerSheet() {
             ) : connectionStatus !== 'connected' ? (
               <View style={styles.emptyState}>
                 <Text style={[styles.emptyTitle, { color: colors.text.primary }]}>
-                  尚未连接 Mac
+                  尚未连接远程主机
                 </Text>
                 <Text style={[styles.emptySub, { color: colors.text.secondary }]}>
-                  请在同一 Wi-Fi 局域网下连接您的 Mac，以获取并调用本机 Ollama 模型。
+                  请连接您的桌面主机（macOS / Windows / Linux），以获取并调用本机 Ollama 模型。
                 </Text>
                 <Pressable
                   onPress={() => {
@@ -622,7 +625,7 @@ export function ModelPickerSheet() {
                   ]}
                 >
                   <Text style={[styles.primaryBtnText, { color: colors.action.primaryFg }]}>
-                    连接 Mac
+                    连接远程主机
                   </Text>
                 </Pressable>
               </View>
@@ -640,7 +643,7 @@ export function ModelPickerSheet() {
               <View style={styles.emptyState}>
                 <Text style={[styles.emptySub, { color: colors.text.secondary }]}>
                   {remoteModels.length === 0
-                    ? 'Mac 上暂未检测到 Ollama 模型，请在 Mac 终端执行 ollama pull qwen3.5:4b 拉取模型。'
+                    ? `${remoteHostName} 上暂未检测到 Ollama 模型，请在主机终端执行 ollama pull qwen3.5:4b 拉取模型。`
                     : '未找到匹配的模型。'}
                 </Text>
               </View>
@@ -680,7 +683,7 @@ export function ModelPickerSheet() {
                         <Pressable
                           onPress={cancelRemotePullOnMac}
                           hitSlop={8}
-                          accessibilityLabel="取消 Mac 拉取"
+                          accessibilityLabel="取消远程拉取"
                           style={({ pressed }) => [pressed && { opacity: 0.55 }]}
                         >
                           <X size={15} strokeWidth={1.85} color={colors.text.secondary} />
@@ -716,7 +719,7 @@ export function ModelPickerSheet() {
                       />
                     </View>
                     <Text style={[styles.pullBytesMono, { color: colors.text.muted }]}>
-                      Mac 远程拉取 · {remotePullTask.status}
+                      {remoteHostName} 拉取 · {remotePullTask.status}
                       {remotePullTask.total && remotePullTask.completed
                         ? ` (${formatBytes(remotePullTask.completed)} / ${formatBytes(remotePullTask.total)})`
                         : ''}

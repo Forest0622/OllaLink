@@ -13,6 +13,7 @@ import * as Haptics from 'expo-haptics';
 import { ArrowDown, Check, Copy, RotateCcw } from 'lucide-react-native';
 import { useAppStore } from '../state/useAppStore';
 import type { MessageRecord } from '../storage/database';
+import { formatHostShortTag } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII } from '../theme/tokens';
@@ -27,6 +28,7 @@ export function MessageList() {
   const isStreaming = useAppStore((s) => s.isStreaming);
   const activeProvider = useAppStore((s) => s.activeProvider);
   const activeModel = useAppStore((s) => s.activeModel);
+  const activeBridge = useAppStore((s) => s.activeBridge);
   const connectionStatus = useAppStore((s) => s.connectionStatus);
   const setDiscoveryOpen = useAppStore((s) => s.setDiscoveryOpen);
   const setModelPickerOpen = useAppStore((s) => s.setModelPickerOpen);
@@ -104,7 +106,8 @@ export function MessageList() {
   };
 
   if (messages.length === 0) {
-    const providerPrefix = activeProvider === 'on-device' ? '本地' : 'Mac';
+    const remoteTag = formatHostShortTag(activeBridge?.hostPlatform);
+    const providerPrefix = activeProvider === 'on-device' ? '本地' : remoteTag;
     const isConnected = connectionStatus === 'connected';
 
     return (
@@ -136,7 +139,7 @@ export function MessageList() {
                 ? '点击下方下载或选择本地模型'
                 : isConnected
                   ? '请在下方选择模型'
-                  : '点击连接 Mac 开始对话'}
+                  : '点击连接远程主机开始对话'}
             </Text>
           )}
         </Pressable>
@@ -190,7 +193,10 @@ export function MessageList() {
         const isLastStreaming = isStreaming && isLastMessage;
         const isActivelyThinking =
           isLastStreaming && Boolean(item.thinking) && item.content.length === 0;
-        const providerTag = item.provider === 'on-device' ? '本地' : 'Mac';
+        const providerTag =
+          item.provider === 'on-device'
+            ? '本地'
+            : formatHostShortTag(activeBridge?.hostPlatform);
         const isCopied = copiedId === item.id;
 
         return (

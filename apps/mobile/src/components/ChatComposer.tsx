@@ -99,7 +99,7 @@ export function ChatComposer() {
     if (activeProvider === 'on-device') {
       Alert.alert(
         '提示',
-        '当前处于「手机本地」文本模型模式，建议切换至「远程 Mac」的多模态视觉模型（如 qwen2.5vl / llava / gemma3）以获得识图能力。',
+        '当前处于「手机本地」文本模型模式，建议切换至「远程主机」的多模态视觉模型（如 qwen2.5vl / llava / gemma3）以获得识图能力。',
       );
     }
     appendAttachment({

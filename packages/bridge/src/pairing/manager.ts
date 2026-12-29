@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ExecFileOptions } from 'node:child_process';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
   E2eeSession,
@@ -329,22 +329,120 @@ export class PairingManager {
     if (this.onPairingCode) {
       this.onPairingCode(event);
     } else {
+      const useColor = Boolean(process.stdout.isTTY);
+      const bold = useColor ? '\x1b[1m' : '';
+      const highlight = useColor ? '\x1b[1;7m' : '';
+      const reset = useColor ? '\x1b[0m' : '';
+      const safeMobile = event.mobileName.replace(/[\r\n]/g, ' ').slice(0, 48);
+
       console.log('');
-      console.log('┌──────────────────────────────────────────────┐');
-      console.log('│  OllaLink 设备配对请求                       │');
-      console.log(`│  来源设备 : ${event.mobileName.slice(0, 32).padEnd(32)} │`);
-      console.log(`│  6 位确认码: ${formatted.padEnd(31)} │`);
-      console.log(`│  有效期   : ${`${event.expiresInSec} 秒（最多尝试 ${MAX_PAIR_ATTEMPTS} 次）`.padEnd(25)} │`);
-      console.log('└──────────────────────────────────────────────┘');
+      console.log('==============================================');
+      console.log(`  ${bold}OllaLink 设备配对请求${reset}`);
+      console.log(`  来源设备 : ${safeMobile}`);
+      console.log(`  6 位确认码: ${highlight} ${formatted} ${reset}`);
+      console.log(`  有效期   : ${event.expiresInSec} 秒（最多尝试 ${MAX_PAIR_ATTEMPTS} 次）`);
+      console.log('==============================================');
       console.log('');
     }
 
-    if (this.enableNotifications && process.platform === 'darwin') {
-      const safeName = event.mobileName.replace(/["\\]/g, '');
-      const script = `display notification "确认码：${formatted}（来自 ${safeName}）" with title "OllaLink 配对请求"`;
-      execFile('osascript', ['-e', script], () => {
-        // Non-fatal if macOS notifications are restricted in terminal environment
-      });
+    if (this.enableNotifications) {
+      sendDesktopPairingNotification(event);
     }
   }
+}
+
+export interface DesktopNotificationRunner {
+  (
+    file: string,
+    args: readonly string[],
+    options: ExecFileOptions,
+    callback: (error: Error | null) => void,
+  ): void;
+}
+
+function sanitizeNotificationText(input: string): string {
+  return input
+    .replace(/[\r\n\t\0]/g, ' ')
+    .replace(/["'\\$`<>]/g, '')
+    .trim()
+    .slice(0, 64);
+}
+
+const WINDOWS_NOTIFY_PS_SCRIPT = [
+  'try {',
+  '  Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop;',
+  '  Add-Type -AssemblyName System.Drawing -ErrorAction Stop;',
+  '  $n = New-Object System.Windows.Forms.NotifyIcon;',
+  '  $n.Icon = [System.Drawing.SystemIcons]::Information;',
+  '  $n.BalloonTipTitle = $env:OLLALINK_NOTIFY_TITLE;',
+  '  $n.BalloonTipText = $env:OLLALINK_NOTIFY_BODY;',
+  '  $n.Visible = $true;',
+  '  $n.ShowBalloonTip(8000);',
+  '  Start-Sleep -Milliseconds 3000;',
+  '  $n.Dispose();',
+  '} catch {}',
+].join(' ');
+
+export function sendDesktopPairingNotification(
+  event: Pick<PairingPromptEvent, 'mobileName' | 'pairingCode'>,
+  opts: {
+    platform?: NodeJS.Platform;
+    env?: NodeJS.ProcessEnv;
+    runner?: DesktopNotificationRunner;
+  } = {},
+): boolean {
+  const platform = opts.platform ?? process.platform;
+  const env = opts.env ?? process.env;
+  const runner: DesktopNotificationRunner =
+    opts.runner ?? ((file, args, options, cb) => execFile(file, args, options, (err) => cb(err)));
+
+  const formatted = `${event.pairingCode.slice(0, 3)} ${event.pairingCode.slice(3)}`;
+  const safeName = sanitizeNotificationText(event.mobileName) || 'Mobile Device';
+  const title = 'OllaLink 配对请求';
+  const body = `确认码：${formatted}（来自 ${safeName}）`;
+
+  if (platform === 'darwin') {
+    const script = `display notification "${body}" with title "${title}"`;
+    runner('osascript', ['-e', script], { timeout: 5000 }, () => {
+      // Non-fatal if macOS notifications are restricted in terminal environment
+    });
+    return true;
+  }
+
+  if (platform === 'linux') {
+    if (!env.DISPLAY && !env.WAYLAND_DISPLAY) {
+      return false;
+    }
+    runner(
+      'notify-send',
+      ['--app-name=OllaLink', '--expire-time=10000', title, body],
+      { timeout: 5000 },
+      () => {
+        // Silent degradation if notify-send (libnotify) is not installed
+      },
+    );
+    return true;
+  }
+
+  if (platform === 'win32') {
+    runner(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', WINDOWS_NOTIFY_PS_SCRIPT],
+      {
+        timeout: 8000,
+        windowsHide: true,
+        env: {
+          ...env,
+          OLLALINK_NOTIFY_TITLE: title,
+          OLLALINK_NOTIFY_BODY: body,
+        },
+      },
+      () => {
+        // Silent degradation in headless / restricted Windows sessions
+      },
+    );
+    return true;
+  }
+
+  return false;
 }

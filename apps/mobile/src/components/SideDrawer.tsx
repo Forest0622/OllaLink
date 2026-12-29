@@ -173,7 +173,7 @@ export function SidebarPanel({ embedded = false }: { embedded?: boolean }) {
             ]}
           />
           <Text numberOfLines={1} style={[styles.macName, { color: colors.text.primary }]}>
-            {isOnline ? activeBridge.displayName : '连接 Mac'}
+            {isOnline ? activeBridge.displayName : '连接远程主机'}
           </Text>
           <Text style={[styles.macChannel, { color: colors.text.secondary }]}>
             {isOnline ? (activeBridge.channel === 'lan' ? '局域网' : '中继') : ''}

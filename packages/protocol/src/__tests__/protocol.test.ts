@@ -41,6 +41,40 @@ describe('@ollalink/protocol frames', () => {
       parseClientEnvelope(JSON.stringify({ v: 99, mode: 'lan-auth', frame: { type: 'ping', ts: 1 } })),
     ).toThrow();
   });
+
+  it('parses handshake and system.status frames with or without optional host platform', () => {
+    const withPlatform = parseBridgeEnvelope(
+      wrapBridgeFrame({
+        type: 'auth.ok',
+        sessionId: 'session-12345678',
+        bridgeId: 'bridge-win-1',
+        bridgeName: 'RTX-4090-PC',
+        bridgePlatform: 'windows',
+        bridgeFingerprint: 'abcd1234',
+        ollamaOnline: true,
+        bridgeVersion: '0.4.0',
+      }),
+    );
+    expect(withPlatform.frame.type).toBe('auth.ok');
+    if (withPlatform.frame.type === 'auth.ok') {
+      expect(withPlatform.frame.bridgePlatform).toBe('windows');
+    }
+
+    const legacyWithoutPlatform = parseBridgeEnvelope(
+      wrapBridgeFrame({
+        type: 'system.status.res',
+        requestId: 'sys-legacy-1',
+        ollamaOnline: true,
+        bridgeVersion: '0.3.0',
+        via: 'lan',
+        runningModels: [],
+      }),
+    );
+    expect(legacyWithoutPlatform.frame.type).toBe('system.status.res');
+    if (legacyWithoutPlatform.frame.type === 'system.status.res') {
+      expect(legacyWithoutPlatform.frame.hostPlatform).toBeUndefined();
+    }
+  });
 });
 
 describe('@ollalink/protocol pairing crypto', () => {

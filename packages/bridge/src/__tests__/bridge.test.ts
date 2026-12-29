@@ -231,7 +231,8 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
         ollamaBaseUrl: `http://127.0.0.1:${ollamaPort}`,
         ollamaModelsDir: modelsDir,
         dataDir: tmpDir,
-        displayName: 'Test Mac',
+        displayName: 'Test Linux GPU',
+        hostPlatform: 'linux',
         enableMdns: false,
         enableNotifications: false,
       }),
@@ -273,6 +274,7 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
     const { frame: challenge } = await waitForFrame(ws);
     expect(challenge.type).toBe('pair.challenge');
     if (challenge.type !== 'pair.challenge') return;
+    expect(challenge.bridgePlatform).toBe('linux');
     expect(capturedCode).toMatch(/^\d{6}$/);
 
     // 4. Wrong 6-digit code fails cleanly
@@ -315,6 +317,7 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
     const { frame: completed } = await waitForFrame(ws);
     expect(completed.type).toBe('pair.complete');
     if (completed.type !== 'pair.complete') return;
+    expect(completed.bridgePlatform).toBe('linux');
     expect(completed.bridgeProof).toBe(validMat.bridgeProof);
     expect(completed.ollamaOnline).toBe(true);
     expect(completed.e2eeEnabled).toBe(true);
@@ -432,6 +435,7 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
     expect(sysRes.frame.type).toBe('system.status.res');
     if (sysRes.frame.type === 'system.status.res') {
       expect(sysRes.frame.ollamaVersion).toBe('0.6.0');
+      expect(sysRes.frame.hostPlatform).toBe('linux');
       expect(sysRes.frame.runningModels).toHaveLength(1);
       expect(sysRes.frame.runningModels[0]?.sizeVramBytes).toBe(2_600_000_000);
     }
@@ -522,6 +526,7 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
     const { frame: authOk } = await waitForFrame(ws2);
     expect(authOk.type).toBe('auth.ok');
     if (authOk.type !== 'auth.ok') return;
+    expect(authOk.bridgePlatform).toBe('linux');
     expect(authOk.e2eeEnabled).toBe(true);
 
     const e2ee2 = new E2eeSession(

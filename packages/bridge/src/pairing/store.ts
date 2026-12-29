@@ -24,8 +24,111 @@ interface TrustedDevicesFile {
   devices: Record<string, TrustedDevice>;
 }
 
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_RETRY_DELAYS_MS = [15, 40, 90, 180];
+
+export interface AtomicWriteFsOps {
+  writeFileSync: typeof fs.writeFileSync;
+  renameSync: typeof fs.renameSync;
+  copyFileSync: typeof fs.copyFileSync;
+  unlinkSync: typeof fs.unlinkSync;
+  chmodSync: typeof fs.chmodSync;
+}
+
+function sleepSync(ms: number): void {
+  if (ms <= 0) return;
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // Fallback busy wait if SharedArrayBuffer is unavailable
+    }
+  }
+}
+
 /**
- * File-backed store under ~/.ollalink with strict POSIX permissions (0700 dir, 0600 files).
+ * Cross-platform atomic JSON write helper:
+ * - Writes to a unique sibling `.tmp` file to avoid partial writes & concurrent collisions.
+ * - Retries transient NTFS rename locks (`EPERM` / `EACCES` / `EBUSY`) on Windows,
+ *   falling back to `copyFileSync` overwrite when an AV/indexer holds a handle.
+ * - Always removes leftover `.tmp` files in `finally`.
+ */
+export function writeJsonAtomicSync(
+  filePath: string,
+  data: unknown,
+  opts: {
+    platform?: NodeJS.Platform;
+    fsOps?: AtomicWriteFsOps;
+    sleep?: (ms: number) => void;
+  } = {},
+): void {
+  const platform = opts.platform ?? process.platform;
+  const fsOps: AtomicWriteFsOps = opts.fsOps ?? {
+    writeFileSync: fs.writeFileSync,
+    renameSync: fs.renameSync,
+    copyFileSync: fs.copyFileSync,
+    unlinkSync: fs.unlinkSync,
+    chmodSync: fs.chmodSync,
+  };
+  const sleep = opts.sleep ?? sleepSync;
+
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${randomBytes(4).toString('hex')}.tmp`;
+  const payload = `${JSON.stringify(data, null, 2)}\n`;
+  let renamed = false;
+
+  try {
+    fsOps.writeFileSync(tmpPath, payload, { mode: 0o600 });
+
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= RENAME_RETRY_DELAYS_MS.length; attempt++) {
+      try {
+        fsOps.renameSync(tmpPath, filePath);
+        renamed = true;
+        lastErr = undefined;
+        break;
+      } catch (err) {
+        lastErr = err;
+        const code = (err as NodeJS.ErrnoException | null)?.code;
+        if (!code || !TRANSIENT_RENAME_CODES.has(code)) {
+          throw err;
+        }
+        const delay = RENAME_RETRY_DELAYS_MS[attempt];
+        if (delay !== undefined) {
+          sleep(delay);
+        }
+      }
+    }
+
+    if (!renamed) {
+      if (platform === 'win32') {
+        fsOps.copyFileSync(tmpPath, filePath);
+      } else {
+        throw lastErr;
+      }
+    }
+
+    if (platform !== 'win32') {
+      try {
+        fsOps.chmodSync(filePath, 0o600);
+      } catch {
+        // Ignore chmod errors on non-POSIX filesystems
+      }
+    }
+  } finally {
+    if (!renamed) {
+      try {
+        fsOps.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup errors if tmp file was already removed
+      }
+    }
+  }
+}
+
+/**
+ * File-backed store under ~/.ollalink (or Windows data dir) with strict POSIX permissions
+ * (0700 dir, 0600 files) and Windows NTFS atomic-overwrite resilience.
  */
 export class BridgeStore {
   private readonly identityPath: string;
@@ -41,23 +144,18 @@ export class BridgeStore {
     if (!fs.existsSync(this.dataDir)) {
       fs.mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
     }
-    try {
-      fs.chmodSync(this.dataDir, 0o700);
-    } catch {
-      // Ignore chmod issues on non-POSIX filesystems
+    if (process.platform !== 'win32') {
+      try {
+        fs.chmodSync(this.dataDir, 0o700);
+      } catch {
+        // Ignore chmod issues on non-POSIX filesystems
+      }
     }
   }
 
   private writeJsonAtomic(filePath: string, data: unknown): void {
     this.ensureDir();
-    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-    fs.renameSync(tmpPath, filePath);
-    try {
-      fs.chmodSync(filePath, 0o600);
-    } catch {
-      // Ignore on non-POSIX
-    }
+    writeJsonAtomicSync(filePath, data);
   }
 
   getOrCreateIdentity(): BridgeIdentity {

@@ -15,6 +15,7 @@ import {
   type ChatRequest,
   type ClientFrame,
   type ConnectionChannel,
+  type HostPlatform,
   type ModelDescriptor,
   type RemotePullProgressEvent,
   type RunningModelInfo,
@@ -35,6 +36,7 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected';
 export interface ActiveBridgeInfo {
   bridgeId: string;
   displayName: string;
+  hostPlatform?: HostPlatform | null;
   host: string;
   port: number;
   fingerprint: string;
@@ -50,6 +52,7 @@ export interface PendingPairingSession {
   sessionId: string;
   bridgeId: string;
   bridgeName: string;
+  bridgePlatform?: HostPlatform;
   bridgeFingerprint: string;
   bridgeEphPub: string;
   mobileEphPriv: string;
@@ -72,6 +75,7 @@ export interface MacSystemStatusSnapshot {
   ollamaOnline: boolean;
   ollamaVersion?: string;
   bridgeVersion: string;
+  hostPlatform?: HostPlatform;
   via: 'lan' | 'relay';
   runningModels: RunningModelInfo[];
   rttMs: number;
@@ -83,6 +87,7 @@ interface BridgeClientEvents {
   onBridgeMetadataUpdated?: (patch: {
     bridgeId: string;
     displayName: string;
+    hostPlatform?: HostPlatform | null;
     fingerprint: string;
     relayRoomId?: string | null;
     relayUrl?: string | null;
@@ -222,7 +227,7 @@ export class BridgeClient {
 
   private sendFrame(frame: ClientFrame): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new Error('尚未连接到 Mac Bridge');
+      throw new Error('尚未连接到远程主机');
     }
     if (this.e2ee) {
       const plaintext = wrapClientFrame(frame, 'e2ee-v1');
@@ -336,8 +341,8 @@ export class BridgeClient {
       socket.onclose = () => {
         this.clearTimers();
         this.e2ee = null;
-        this.rejectAllPending(new Error('与 Mac Bridge 的连接已关闭'));
-        this.closeAllChatStreams('已与 Mac Bridge 断开连接');
+        this.rejectAllPending(new Error('与远程主机的连接已关闭'));
+        this.closeAllChatStreams('已与远程主机断开连接');
         if (this.ws === socket) {
           this.ws = null;
         }
@@ -423,7 +428,7 @@ export class BridgeClient {
       const timer = setTimeout(() => {
         const idx = this.pendingFrames.findIndex((w) => w.resolve === resolve);
         if (idx !== -1) this.pendingFrames.splice(idx, 1);
-        reject(new Error('等待 Mac Bridge 响应超时'));
+        reject(new Error('等待远程主机响应超时'));
       }, timeoutMs);
 
       this.pendingFrames.push({ predicate, resolve, reject, timer });
@@ -488,7 +493,7 @@ export class BridgeClient {
       this.setStatus('disconnected', null);
       throw new Error(
         res.status === 404
-          ? '远程配对短码无效或已过期，请在 Mac 端重新运行 pair --remote。'
+          ? '远程配对短码无效或已过期，请在主机端重新运行 pair --remote。'
           : `无法解析远程配对短码（HTTP ${res.status}）`,
       );
     }
@@ -508,7 +513,7 @@ export class BridgeClient {
 
     const placeholderMac: DiscoveredMac = {
       bridgeId: '',
-      name: '远程 Mac',
+      name: '远程主机',
       host: '',
       port: DEFAULT_BRIDGE_PORT,
       fingerprint: '',
@@ -557,19 +562,23 @@ export class BridgeClient {
     }
     if (frame.type !== 'pair.challenge') {
       this.disconnect();
-      throw new Error('收到来自 Mac Bridge 的异常配对响应');
+      throw new Error('收到来自远程主机的异常配对响应');
     }
+
+    const resolvedPlatform = frame.bridgePlatform ?? opts.mac.hostPlatform;
 
     this.pendingPairing = {
       mac: {
         ...opts.mac,
         bridgeId: frame.bridgeId,
         name: frame.bridgeName,
+        hostPlatform: resolvedPlatform,
         fingerprint: frame.bridgeFingerprint,
       },
       sessionId: frame.sessionId,
       bridgeId: frame.bridgeId,
       bridgeName: frame.bridgeName,
+      bridgePlatform: resolvedPlatform,
       bridgeFingerprint: frame.bridgeFingerprint,
       bridgeEphPub: frame.bridgeEphPub,
       mobileEphPriv: mobileEph.privateKeyHex,
@@ -595,7 +604,7 @@ export class BridgeClient {
   }> {
     const session = this.pendingPairing;
     if (!session || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new Error('配对会话已过期，请重新点击 Mac 发起配对。');
+      throw new Error('配对会话已过期，请重新点击主机发起配对。');
     }
 
     const material = derivePairingMaterial({
@@ -630,8 +639,8 @@ export class BridgeClient {
       this.pendingPairing = null;
       throw new Error(
         frame.reason === 'expired'
-          ? '确认码已过期，请重新点击 Mac 获取新确认码。'
-          : '错误次数过多，请重新点击 Mac 发起配对。',
+          ? '确认码已过期，请重新点击主机获取新确认码。'
+          : '错误次数过多，请重新点击主机发起配对。',
       );
     }
 
@@ -641,7 +650,7 @@ export class BridgeClient {
 
     if (!constantTimeEqualHex(frame.bridgeProof, material.bridgeProof)) {
       this.disconnect();
-      throw new Error('Mac 身份真实性校验失败');
+      throw new Error('远程主机身份真实性校验失败');
     }
 
     await saveBridgeSecret(frame.bridgeId, material.deviceSecret);
@@ -664,10 +673,12 @@ export class BridgeClient {
     const now = Date.now();
     const effectiveRelayRoomId = frame.relayRoomId ?? session.relayRoomId ?? null;
     const effectiveRelayUrl = frame.relayUrl ?? session.relayUrl ?? this.defaultRelayUrl ?? null;
+    const effectivePlatform = frame.bridgePlatform ?? session.bridgePlatform ?? session.mac.hostPlatform ?? null;
 
     const paired: PairedBridgeRecord = {
       bridgeId: frame.bridgeId,
       displayName: frame.bridgeName,
+      hostPlatform: effectivePlatform,
       lanHost: session.mac.host,
       lanPort: session.mac.port,
       fingerprint: frame.bridgeFingerprint,
@@ -683,6 +694,7 @@ export class BridgeClient {
     this.setStatus('connected', {
       bridgeId: paired.bridgeId,
       displayName: paired.displayName,
+      hostPlatform: effectivePlatform,
       host: paired.lanHost,
       port: paired.lanPort,
       fingerprint: paired.fingerprint,
@@ -754,7 +766,7 @@ export class BridgeClient {
       channel = 'relay';
     } else {
       this.setStatus('disconnected', null);
-      throw new Error('缺少局域网地址或远程中继配置，无法连接 Mac。');
+      throw new Error('缺少局域网地址或远程中继配置，无法连接远程主机。');
     }
 
     const mobileId = await getOrCreateMobileId();
@@ -778,7 +790,7 @@ export class BridgeClient {
       if (challenge.reason === 'unknown_device' || challenge.reason === 'revoked') {
         this.events.onRevoked?.(bridge.bridgeId);
       }
-      throw new Error('该设备已不被 Mac 信任，请重新配对。');
+      throw new Error('该设备已不被远程主机信任，请重新配对。');
     }
     if (challenge.type !== 'auth.challenge') {
       this.disconnect();
@@ -802,7 +814,7 @@ export class BridgeClient {
     if (result.type !== 'auth.ok') {
       this.shouldAutoReconnect = false;
       this.disconnect();
-      throw new Error('Mac Bridge 身份认证失败');
+      throw new Error('远程主机身份认证失败');
     }
 
     let e2eeEnabled = false;
@@ -821,15 +833,18 @@ export class BridgeClient {
 
     const resolvedRelayRoomId = result.relayRoomId ?? bridge.relayRoomId ?? null;
     const resolvedRelayUrl = result.relayUrl ?? (effectiveRelayUrl || null);
+    const resolvedPlatform = result.bridgePlatform ?? challenge.bridgePlatform ?? bridge.hostPlatform ?? null;
 
     if (
       resolvedRelayRoomId !== (bridge.relayRoomId ?? null) ||
       resolvedRelayUrl !== (bridge.relayUrl ?? null) ||
+      resolvedPlatform !== (bridge.hostPlatform ?? null) ||
       result.bridgeName !== bridge.displayName
     ) {
       this.reconnectTarget = {
         ...bridge,
         displayName: result.bridgeName,
+        hostPlatform: resolvedPlatform,
         fingerprint: result.bridgeFingerprint,
         relayRoomId: resolvedRelayRoomId,
         relayUrl: resolvedRelayUrl,
@@ -837,6 +852,7 @@ export class BridgeClient {
       this.events.onBridgeMetadataUpdated?.({
         bridgeId: result.bridgeId,
         displayName: result.bridgeName,
+        hostPlatform: resolvedPlatform,
         fingerprint: result.bridgeFingerprint,
         relayRoomId: resolvedRelayRoomId,
         relayUrl: resolvedRelayUrl,
@@ -846,6 +862,7 @@ export class BridgeClient {
     const info: ActiveBridgeInfo = {
       bridgeId: result.bridgeId,
       displayName: result.bridgeName,
+      hostPlatform: resolvedPlatform,
       host: bridge.lanHost,
       port: bridge.lanPort,
       fingerprint: result.bridgeFingerprint,
@@ -914,7 +931,7 @@ export class BridgeClient {
 
   async listModels(): Promise<{ models: ModelDescriptor[]; ollamaOnline: boolean; error?: string }> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.status !== 'connected') {
-      throw new Error('尚未连接到 Mac Bridge');
+      throw new Error('尚未连接到远程主机');
     }
 
     const requestId = `models-${Date.now()}-${getRandomHex(4)}`;
@@ -947,7 +964,7 @@ export class BridgeClient {
 
   async getSystemStatus(): Promise<MacSystemStatusSnapshot> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.status !== 'connected') {
-      throw new Error('尚未连接到 Mac Bridge');
+      throw new Error('尚未连接到远程主机');
     }
 
     const requestId = `sys-${Date.now()}-${getRandomHex(4)}`;
@@ -972,6 +989,7 @@ export class BridgeClient {
       ollamaOnline: frame.ollamaOnline,
       ollamaVersion: frame.ollamaVersion,
       bridgeVersion: frame.bridgeVersion,
+      hostPlatform: frame.hostPlatform,
       via: frame.via,
       runningModels: frame.runningModels,
       rttMs,
@@ -980,7 +998,7 @@ export class BridgeClient {
 
   async unloadRemoteModel(model: string): Promise<void> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.status !== 'connected') {
-      throw new Error('尚未连接到 Mac Bridge');
+      throw new Error('尚未连接到远程主机');
     }
 
     const requestId = `unload-${Date.now()}-${getRandomHex(4)}`;
@@ -1010,7 +1028,7 @@ export class BridgeClient {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.status !== 'connected') {
       return {
         requestId,
-        promise: Promise.reject(new Error('尚未连接到 Mac Bridge')),
+        promise: Promise.reject(new Error('尚未连接到远程主机')),
         abort: () => {},
       };
     }
@@ -1050,7 +1068,7 @@ export class BridgeClient {
       queue.push({
         type: 'error',
         code: 'NOT_CONNECTED',
-        message: '尚未连接到 Mac Bridge，请点击顶部状态胶囊进行连接。',
+        message: '尚未连接到远程主机，请点击顶部状态胶囊进行连接。',
       });
       queue.close();
       return queue;

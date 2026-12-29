@@ -1,5 +1,6 @@
-import { MDNS_SERVICE_TYPE } from '@ollalink/protocol';
+import { MDNS_SERVICE_TYPE, type HostPlatform } from '@ollalink/protocol';
 import Zeroconf, { type Service } from 'react-native-zeroconf';
+import { normalizeHostPlatform } from '../theme/host';
 
 export interface DiscoveredMac {
   bridgeId: string;
@@ -7,6 +8,7 @@ export interface DiscoveredMac {
   host: string;
   port: number;
   fingerprint: string;
+  hostPlatform?: HostPlatform;
   addresses: string[];
 }
 
@@ -48,6 +50,7 @@ export class MdnsDiscoveryScanner {
         const bridgeId = txt.id ?? `${host}:${service.port}`;
         const name = txt.name ?? service.name ?? host;
         const fingerprint = txt.fp ?? '--------';
+        const hostPlatform = normalizeHostPlatform(txt.os);
 
         this.devices.set(bridgeId, {
           bridgeId,
@@ -55,6 +58,7 @@ export class MdnsDiscoveryScanner {
           host,
           port: service.port,
           fingerprint,
+          hostPlatform,
           addresses: service.addresses ?? [host],
         });
         callbacks.onUpdate(Array.from(this.devices.values()));

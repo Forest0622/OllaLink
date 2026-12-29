@@ -89,10 +89,10 @@ function formatLoadError(err: unknown, record: LocalModelRecord): string {
     lower.includes('failed to load model')
   ) {
     const archLabel = record.architecture ? `（${record.architecture}）` : '';
-    return `当前内置 llama.rn 版本暂不支持该模型架构${archLabel}或权重不兼容，建议更新 App 或切换至「远程 Mac」运行。`;
+    return `当前内置 llama.rn 版本暂不支持该模型架构${archLabel}或权重不兼容，建议更新 App 或切换至「远程主机」运行。`;
   }
   if (lower.includes('memory') || lower.includes('alloc') || lower.includes('oom')) {
-    return '设备可用内存不足，无法加载该本地模型，请尝试更小量化版本或切换至「远程 Mac」运行。';
+    return '设备可用内存不足，无法加载该本地模型，请尝试更小量化版本或切换至「远程主机」运行。';
   }
   if (lower.includes('jsi') || lower.includes('rnllama')) {
     return '端侧推理引擎尚未在当前原生客户端中就绪，请重新安装含 llama.rn 的 Dev Client。';

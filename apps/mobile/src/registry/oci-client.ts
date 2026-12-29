@@ -22,8 +22,8 @@ const HASH_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB constant RAM ceiling for SHA-2
 const OFFICIAL_OLLAMA_ORIGIN = 'https://registry.ollama.ai';
 
 export type DownloadRouteLabel =
-  | 'Mac 局域网秒传'
-  | 'Mac 局域网代理'
+  | '主机局域网秒传'
+  | '主机局域网代理'
   | '镜像加速'
   | '官方源';
 
@@ -403,7 +403,7 @@ export class OciModelDownloader {
         });
         if (ticket?.url) {
           effectiveUrl = ticket.url;
-          routeLabel = ticket.cachedOnMac ? 'Mac 局域网秒传' : 'Mac 局域网代理';
+          routeLabel = ticket.cachedOnMac ? '主机局域网秒传' : '主机局域网代理';
         }
       } catch {
         // Transparently fall back to direct/mirror URL

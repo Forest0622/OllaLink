@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Menu, PanelLeft, SquarePen } from 'lucide-react-native';
 import { useAppStore } from '../state/useAppStore';
+import { formatHostShortTag } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII } from '../theme/tokens';
@@ -26,9 +27,10 @@ export function TopBar() {
     statusLabel = loadedLocalModelId ? '本地 · Metal' : '本地 · 离线可用';
   } else if (isOnline) {
     const channelLabel = activeBridge.channel === 'lan' ? '局域网' : '中继';
+    const hostTag = formatHostShortTag(activeBridge.hostPlatform);
     statusLabel = activeBridge.ollamaOnline
-      ? `Mac · ${channelLabel}`
-      : 'Mac · Ollama 离线';
+      ? `${hostTag} · ${channelLabel}`
+      : `${hostTag} · Ollama 离线`;
   } else if (connectionStatus === 'connecting') {
     statusLabel = '连接中…';
   }

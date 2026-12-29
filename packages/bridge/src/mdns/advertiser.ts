@@ -1,21 +1,71 @@
 import os from 'node:os';
 import ciao, { type CiaoService, type Protocol, type Responder } from '@homebridge/ciao';
-import { MDNS_SERVICE_TYPE, PROTOCOL_VERSION } from '@ollalink/protocol';
+import { MDNS_SERVICE_TYPE, PROTOCOL_VERSION, type HostPlatform } from '@ollalink/protocol';
 
-const IGNORED_IFACE_PREFIXES = ['lo', 'utun', 'tun', 'tap', 'ppp', 'awdl', 'llw', 'anpi', 'anri', 'bridge'];
+export const IGNORED_IFACE_PREFIXES = [
+  // POSIX / macOS virtual, loopback, tunnel & Apple peer-to-peer interfaces
+  'lo',
+  'utun',
+  'tun',
+  'tap',
+  'ppp',
+  'awdl',
+  'llw',
+  'anpi',
+  'anri',
+  'bridge',
+  // Linux containers, virtual bridges & VPN tunnels
+  'docker',
+  'br-',
+  'veth',
+  'virbr',
+  'cni',
+  'flannel',
+  'podman',
+  'tailscale',
+  'wg',
+  'vmnet',
+  'vboxnet',
+] as const;
 
-function isUsableLanIpv4(address: string): boolean {
-  // Exclude link-local (169.254.0.0/16, e.g. USB iPhone en13) and benchmarking/TUN (198.18.0.0/15)
+export const IGNORED_IFACE_SUBSTRINGS = [
+  // Windows virtual switches, WSL, hypervisors, loopback & VPN adapters (case-insensitive)
+  'vethernet',
+  'wsl',
+  'vmware',
+  'virtualbox',
+  'hyper-v',
+  'loopback',
+  'tailscale',
+  'wireguard',
+] as const;
+
+export function isVirtualOrIgnoredInterface(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  if (!lower) return true;
+  if (IGNORED_IFACE_PREFIXES.some((prefix) => lower.startsWith(prefix))) {
+    return true;
+  }
+  if (IGNORED_IFACE_SUBSTRINGS.some((token) => lower.includes(token))) {
+    return true;
+  }
+  return false;
+}
+
+export function isUsableLanIpv4(address: string): boolean {
+  // Exclude loopback (127.0.0.0/8), link-local/APIPA (169.254.0.0/16), and benchmarking/TUN (198.18.0.0/15)
+  if (address.startsWith('127.')) return false;
   if (address.startsWith('169.254.')) return false;
   if (address.startsWith('198.18.') || address.startsWith('198.19.')) return false;
   return true;
 }
 
-function selectLanInterfaces(): string[] {
-  const nets = os.networkInterfaces();
+export function selectLanInterfaces(
+  nets: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces(),
+): string[] {
   const names: string[] = [];
   for (const [name, entries] of Object.entries(nets)) {
-    if (IGNORED_IFACE_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
+    if (isVirtualOrIgnoredInterface(name)) continue;
     const hasLanV4 = (entries ?? []).some(
       (net) => net.family === 'IPv4' && !net.internal && isUsableLanIpv4(net.address),
     );
@@ -26,16 +76,32 @@ function selectLanInterfaces(): string[] {
   return names;
 }
 
+export function getLanIpv4Addresses(
+  nets: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces(),
+): string[] {
+  const ips: string[] = [];
+  for (const [name, entries] of Object.entries(nets)) {
+    if (isVirtualOrIgnoredInterface(name)) continue;
+    for (const net of entries ?? []) {
+      if (net.family === 'IPv4' && !net.internal && isUsableLanIpv4(net.address)) {
+        ips.push(net.address);
+      }
+    }
+  }
+  return ips;
+}
+
 export interface MdnsAdvertiserOptions {
   port: number;
   bridgeId: string;
   displayName: string;
   fingerprint: string;
+  hostPlatform?: HostPlatform;
 }
 
 /**
- * Publishes `_ollalink._tcp.local.` over Bonjour/mDNS so iOS and Android devices
- * on the same LAN automatically discover this Mac without typing an IP address.
+ * Publishes `_ollalink._tcp.local.` over Bonjour/mDNS so mobile devices
+ * on the same LAN automatically discover this host without typing an IP address.
  */
 export class MdnsAdvertiser {
   private responder: Responder | null = null;
@@ -60,6 +126,7 @@ export class MdnsAdvertiser {
         id: this.options.bridgeId,
         name: this.options.displayName,
         fp: this.options.fingerprint,
+        os: this.options.hostPlatform ?? 'unknown',
       },
     });
 

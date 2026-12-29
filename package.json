@@ -1,6 +1,6 @@
 {
   "name": "ollalink",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Hybrid-architecture open-source mobile client for Ollama (On-Device + VPN-free E2EE Remote Mac).",
   "license": "MIT",

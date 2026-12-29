@@ -17,7 +17,7 @@ import { PairingManager, type PairingPromptEvent } from '../pairing/manager.js';
 import { BridgeStore } from '../pairing/store.js';
 import { BridgeRelayClient, type RelayClientTransport } from '../relay/client.js';
 
-export const BRIDGE_VERSION = '0.3.0';
+export const BRIDGE_VERSION = '0.4.0';
 
 interface ClientTransport {
   send(raw: string): void;
@@ -141,6 +141,7 @@ export class BridgeServer {
         bridgeId: this.pairing.identity.bridgeId,
         displayName: this.options.config.displayName,
         fingerprint: this.pairing.identity.fingerprint,
+        hostPlatform: this.options.config.hostPlatform,
       });
       await this.mdns.start();
     }
@@ -375,6 +376,7 @@ export class BridgeServer {
           sessionId: result.sessionId,
           bridgeId: result.bridgeId,
           bridgeName: result.bridgeName,
+          bridgePlatform: this.options.config.hostPlatform,
           bridgeFingerprint: result.bridgeFingerprint,
           bridgeEphPub: result.bridgeEphPub,
           serverNonce: result.serverNonce,
@@ -405,6 +407,7 @@ export class BridgeServer {
           sessionId: frame.sessionId,
           bridgeId: this.pairing.identity.bridgeId,
           bridgeName: this.options.config.displayName,
+          bridgePlatform: this.options.config.hostPlatform,
           bridgeFingerprint: this.pairing.identity.fingerprint,
           bridgeProof: result.bridgeProof,
           ollamaOnline,
@@ -432,6 +435,7 @@ export class BridgeServer {
           sessionId: result.sessionId,
           bridgeId: result.bridgeId,
           bridgeName: result.bridgeName,
+          bridgePlatform: this.options.config.hostPlatform,
           bridgeFingerprint: result.bridgeFingerprint,
           serverNonce: result.serverNonce,
           bridgeEphPub: result.bridgeEphPub,
@@ -457,6 +461,7 @@ export class BridgeServer {
           sessionId: frame.sessionId,
           bridgeId: this.pairing.identity.bridgeId,
           bridgeName: this.options.config.displayName,
+          bridgePlatform: this.options.config.hostPlatform,
           bridgeFingerprint: this.pairing.identity.fingerprint,
           ollamaOnline,
           bridgeVersion: BRIDGE_VERSION,
@@ -509,6 +514,7 @@ export class BridgeServer {
           ollamaOnline: ollamaVersion !== undefined || ps.ollamaOnline,
           ollamaVersion,
           bridgeVersion: BRIDGE_VERSION,
+          hostPlatform: this.options.config.hostPlatform,
           via: ctx.via,
           runningModels: ps.runningModels,
         });
@@ -562,7 +568,7 @@ export class BridgeServer {
             type: 'error',
             requestId: frame.requestId,
             code: 'UNAUTHORIZED',
-            message: 'Device must authenticate before pulling models on Mac',
+            message: 'Device must authenticate before pulling models on remote host',
           });
           return;
         }

@@ -1,29 +1,10 @@
 #!/usr/bin/env node
 import { randomBytes } from 'node:crypto';
-import os from 'node:os';
 import { generateRemotePairCode } from '@ollalink/protocol';
 import { resolveBridgeConfig } from './config.js';
+import { getLanIpv4Addresses } from './mdns/advertiser.js';
 import { BridgeStore } from './pairing/store.js';
 import { BRIDGE_VERSION, BridgeServer } from './server/ws-server.js';
-
-function getLanIpv4Addresses(): string[] {
-  const nets = os.networkInterfaces();
-  const ips: string[] = [];
-  for (const entries of Object.values(nets)) {
-    for (const net of entries ?? []) {
-      if (
-        net.family === 'IPv4' &&
-        !net.internal &&
-        !net.address.startsWith('169.254.') &&
-        !net.address.startsWith('198.18.') &&
-        !net.address.startsWith('198.19.')
-      ) {
-        ips.push(net.address);
-      }
-    }
-  }
-  return ips;
-}
 
 function parseCliArgs(argv: string[]): {
   command: string;
@@ -118,12 +99,13 @@ async function main(): Promise<void> {
 
   console.log('');
   console.log(`OllaLink Bridge v${BRIDGE_VERSION}`);
-  console.log(`  Device      : ${config.displayName}`);
+  console.log(`  Device      : ${config.displayName} (${config.hostPlatform})`);
   console.log(`  Fingerprint : ${info.fingerprint}`);
   console.log(`  Listening   : ws://0.0.0.0:${info.port}${lanIps.length ? ` (LAN: ${lanIps.join(', ')})` : ''}`);
   console.log(`  mDNS        : ${config.enableMdns ? `_ollalink._tcp.local. (port ${info.port})` : 'disabled'}`);
   console.log(`  Relay       : ${info.relayUrl ? `${info.relayUrl} (room ${info.relayRoomId})` : 'not configured (set --relay or OLLALINK_RELAY_URL)'}`);
   console.log(`  Ollama      : ${config.ollamaBaseUrl} (${ollamaOnline ? 'online' : 'offline - start Ollama locally'})`);
+  console.log(`  Models Dir  : ${config.ollamaModelsDir}`);
   console.log('  Security    : Local loopback Ollama only; X25519 + AES-256-GCM (e2ee-v1)');
   console.log('');
 
@@ -136,19 +118,16 @@ async function main(): Promise<void> {
     const pairCode = generateRemotePairCode((len) => new Uint8Array(randomBytes(len)));
     await server.registerRemotePairCode(pairCode, 180);
     const pairUri = `ollalink://pair?code=${pairCode}&relay=${encodeURIComponent(info.relayUrl)}`;
-    console.log('┌──────────────────────────────────────────────────────────┐');
-    console.log('│  OllaLink 远程中继配对（有效期 180 秒）                   │');
-    console.log(`│  远程短码 : ${pairCode.padEnd(44)} │`);
-    console.log(`│  配对链接 : ${pairUri.slice(0, 44).padEnd(44)} │`);
-    if (pairUri.length > 44) {
-      console.log(`│             ${pairUri.slice(44, 88).padEnd(44)} │`);
-    }
-    console.log('└──────────────────────────────────────────────────────────┘');
+    console.log('==========================================================');
+    console.log('  OllaLink 远程中继配对（有效期 180 秒）');
+    console.log(`  远程短码 : ${pairCode}`);
+    console.log(`  配对链接 : ${pairUri}`);
+    console.log('==========================================================');
     console.log('');
-    console.log('在手机「连接 Mac → 手动输入配对码」粘贴上方短码或链接即可发起 E2EE 配对。');
+    console.log('在手机「连接远程主机 → 远程短码配对」粘贴上方短码或链接即可发起 E2EE 配对。');
     console.log('');
   } else {
-    console.log('Open OllaLink on your iPhone (same Wi-Fi or via Relay) to connect.');
+    console.log('Open OllaLink on your mobile device (same Wi-Fi or via Relay) to connect.');
     console.log('');
   }
 
