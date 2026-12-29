@@ -129,6 +129,9 @@ export class MdnsAdvertiser {
         os: this.options.hostPlatform ?? 'unknown',
       },
     });
+    this.service.on('name-change', () => {
+      // Prevent noisy stderr warnings when mDNS resolves a transient name collision after quick restarts
+    });
 
     await this.service.advertise();
   }

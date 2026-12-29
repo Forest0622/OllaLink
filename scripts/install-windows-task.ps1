@@ -76,6 +76,8 @@ if (-not [string]::IsNullOrWhiteSpace($OllamaModelsDir)) {
 $extraCliArgs = if ($NoMdns) { ", '--no-mdns'" } else { '' }
 $launcherContent = @"
 `$ErrorActionPreference = 'Continue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+`$OutputEncoding = [System.Text.Encoding]::UTF8
 $($envLines -join "`r`n")
 Set-Location -LiteralPath '$(Escape-SingleQuotedPs $RepoRoot)'
 `$cliArgs = @('$(Escape-SingleQuotedPs $CliEntry)'$extraCliArgs)
