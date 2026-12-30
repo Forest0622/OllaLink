@@ -1,6 +1,11 @@
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system';
-import { initLlama, type LlamaContext, type RNLlamaOAICompatibleMessage } from 'llama.rn';
+import {
+  initLlama,
+  type LlamaContext,
+  type RNLlamaMessagePart,
+  type RNLlamaOAICompatibleMessage,
+} from 'llama.rn';
 import {
   ThinkingStreamParser,
   type ChatRequest,
@@ -110,6 +115,7 @@ export class OnDeviceProvider implements InferenceProvider {
   private context: LlamaContext | null = null;
   private loadedModelId: string | null = null;
   private loadedNumCtx = 0;
+  private multimodalLoadedModelId: string | null = null;
 
   getLoadedModelId(): string | null {
     return this.loadedModelId;
@@ -120,8 +126,9 @@ export class OnDeviceProvider implements InferenceProvider {
     return records.map((r) => ({
       id: r.modelId,
       provider: 'on-device',
-      sizeBytes: r.sizeBytes,
+      sizeBytes: r.sizeBytes + (r.mmprojSizeBytes ?? 0),
       family: r.architecture ?? undefined,
+      supportsVision: Boolean(r.mmprojPath),
       isLoadedInMemory: this.loadedModelId === r.modelId,
     }));
   }
@@ -130,9 +137,18 @@ export class OnDeviceProvider implements InferenceProvider {
     if (!this.context) return;
     if (modelId && this.loadedModelId !== modelId) return;
     const ctx = this.context;
+    const hadMultimodal = this.multimodalLoadedModelId !== null;
     this.context = null;
     this.loadedModelId = null;
     this.loadedNumCtx = 0;
+    this.multimodalLoadedModelId = null;
+    if (hadMultimodal) {
+      try {
+        await ctx.releaseMultimodal();
+      } catch {
+        // Ignore multimodal release errors
+      }
+    }
     try {
       await ctx.release();
     } catch {
@@ -160,20 +176,56 @@ export class OnDeviceProvider implements InferenceProvider {
     }
 
     try {
+      const hasProjector = Boolean(record.mmprojPath);
       const ctx = await initLlama({
         model: record.ggufPath,
         use_mlock: false,
         n_ctx: effectiveCtx,
         n_gpu_layers: Platform.OS === 'ios' ? 99 : 0,
         flash_attn_type: 'auto',
+        // llama.rn requires ctx_shift: false when attaching a multimodal projector (mmproj)
+        ctx_shift: !hasProjector,
       });
       this.context = ctx;
       this.loadedModelId = record.modelId;
       this.loadedNumCtx = effectiveCtx;
+      this.multimodalLoadedModelId = null;
       return ctx;
     } catch (err) {
       throw new Error(formatLoadError(err, record));
     }
+  }
+
+  private async ensureMultimodal(ctx: LlamaContext, record: LocalModelRecord): Promise<void> {
+    if (!record.mmprojPath) {
+      throw new Error(
+        `本地模型「${record.modelId}」不包含视觉投影层（mmproj），暂不支持离线识图。请切换至「远程主机」视觉模型，或在本地模型列表中挂载配套 mmproj。`,
+      );
+    }
+    if (this.multimodalLoadedModelId === record.modelId) {
+      return;
+    }
+    const mmprojInfo = await FileSystem.getInfoAsync(record.mmprojPath);
+    if (!mmprojInfo.exists) {
+      throw new Error('本地视觉投影层（mmproj）文件已丢失，请重新挂载或删除重下该模型。');
+    }
+
+    const ok = await ctx.initMultimodal({
+      path: record.mmprojPath,
+      use_gpu: Platform.OS === 'ios',
+      image_max_tokens: 512,
+    });
+    if (!ok) {
+      throw new Error(
+        '端侧视觉投影层（mmproj）初始化失败，当前内置 llama.rn 可能暂不支持该视觉架构，建议切换至「远程主机」识图。',
+      );
+    }
+    const support = await ctx.getMultimodalSupport().catch(() => ({ vision: true, audio: false }));
+    if (!support.vision) {
+      await ctx.releaseMultimodal().catch(() => {});
+      throw new Error('该投影层不包含图像视觉能力，请切换至「远程主机」识图。');
+    }
+    this.multimodalLoadedModelId = record.modelId;
   }
 
   chatStream(req: ChatRequest): AsyncIterable<StreamChunk> {
@@ -216,6 +268,21 @@ export class OnDeviceProvider implements InferenceProvider {
         return;
       }
 
+      const hasImages = req.messages.some((m) => m.images && m.images.length > 0);
+      if (hasImages) {
+        try {
+          await this.ensureMultimodal(ctx, record);
+        } catch (err) {
+          queue.push({
+            type: 'error',
+            code: 'LOCAL_VISION_UNAVAILABLE',
+            message: err instanceof Error ? err.message : '端侧视觉模型初始化失败',
+          });
+          queue.close();
+          return;
+        }
+      }
+
       const parser = new ThinkingStreamParser();
       const startedAt = Date.now();
       let tokenCount = 0;
@@ -233,7 +300,20 @@ export class OnDeviceProvider implements InferenceProvider {
         messages.push({ role: 'system', content: record.systemPrompt });
       }
       for (const m of req.messages) {
-        messages.push({ role: m.role, content: m.content });
+        if (m.images && m.images.length > 0) {
+          const parts: RNLlamaMessagePart[] = m.images.map((b64) => ({
+            type: 'image_url',
+            image_url: {
+              url: b64.startsWith('data:') ? b64 : `data:image/jpeg;base64,${b64}`,
+            },
+          }));
+          if (m.content) {
+            parts.push({ type: 'text', text: m.content });
+          }
+          messages.push({ role: m.role, content: parts });
+        } else {
+          messages.push({ role: m.role, content: m.content });
+        }
       }
 
       try {
@@ -242,6 +322,7 @@ export class OnDeviceProvider implements InferenceProvider {
             messages,
             n_predict: 2048,
             temperature: req.options?.temperature ?? 0.7,
+            ...(req.options?.topP !== undefined ? { top_p: req.options.topP } : {}),
             stop: parseStoredStopWords(record),
           },
           (data) => {

@@ -1,6 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Menu, PanelLeft, SquarePen } from 'lucide-react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Menu, PanelLeft, SlidersHorizontal, SquarePen } from 'lucide-react-native';
 import { useAppStore } from '../state/useAppStore';
 import { formatHostShortTag } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
@@ -14,10 +14,25 @@ export function TopBar() {
   const activeBridge = useAppStore((s) => s.activeBridge);
   const activeProvider = useAppStore((s) => s.activeProvider);
   const loadedLocalModelId = useAppStore((s) => s.loadedLocalModelId);
+  const activeConversationId = useAppStore((s) => s.activeConversationId);
+  const conversations = useAppStore((s) => s.conversations);
+  const draftSystemPrompt = useAppStore((s) => s.draftSystemPrompt);
+  const draftTemperature = useAppStore((s) => s.draftTemperature);
+  const draftTopP = useAppStore((s) => s.draftTopP);
   const setDrawerOpen = useAppStore((s) => s.setDrawerOpen);
   const toggleSidebarCollapsed = useAppStore((s) => s.toggleSidebarCollapsed);
   const setDiscoveryOpen = useAppStore((s) => s.setDiscoveryOpen);
+  const setParamsSheetOpen = useAppStore((s) => s.setParamsSheetOpen);
   const startNewChat = useAppStore((s) => s.startNewChat);
+
+  const activeConv = activeConversationId
+    ? conversations.find((c) => c.id === activeConversationId)
+    : null;
+  const hasParamOverride = activeConv
+    ? activeConv.systemPrompt != null ||
+      activeConv.temperature != null ||
+      activeConv.topP != null
+    : draftSystemPrompt != null || draftTemperature != null || draftTopP != null;
 
   const isOnline = connectionStatus === 'connected' && activeBridge !== null;
   const isLocalMode = activeProvider === 'on-device';
@@ -36,7 +51,8 @@ export function TopBar() {
   }
 
   return (
-    <View
+    <Pressable
+      onPress={Keyboard.dismiss}
       style={[
         styles.container,
         {
@@ -91,15 +107,29 @@ export function TopBar() {
         </Text>
       </Pressable>
 
-      <Pressable
-        onPress={startNewChat}
-        hitSlop={12}
-        accessibilityLabel="新建对话"
-        style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.5 }]}
-      >
-        <SquarePen size={18} strokeWidth={1.75} color={colors.text.primary} />
-      </Pressable>
-    </View>
+      <View style={styles.rightActions}>
+        <Pressable
+          onPress={() => setParamsSheetOpen(true)}
+          hitSlop={10}
+          accessibilityLabel="本次对话参数"
+          style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.5 }]}
+        >
+          <SlidersHorizontal size={17} strokeWidth={1.75} color={colors.text.primary} />
+          {hasParamOverride ? (
+            <View style={[styles.overrideDot, { backgroundColor: colors.text.primary }]} />
+          ) : null}
+        </Pressable>
+
+        <Pressable
+          onPress={startNewChat}
+          hitSlop={12}
+          accessibilityLabel="新建对话"
+          style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.5 }]}
+        >
+          <SquarePen size={18} strokeWidth={1.75} color={colors.text.primary} />
+        </Pressable>
+      </View>
+    </Pressable>
   );
 }
 
@@ -116,6 +146,19 @@ const styles = StyleSheet.create({
     height: 34,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  rightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  overrideDot: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
   },
   badge: {
     flexDirection: 'row',

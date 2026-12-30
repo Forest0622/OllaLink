@@ -224,23 +224,47 @@ export interface ParsedRemotePairInput {
 }
 
 /**
+ * React-Native-safe query string parser (avoids `URLSearchParams.get()`,
+ * which throws "not implemented" in React Native's built-in URL polyfill).
+ */
+function parseQueryStringSafe(queryString: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const cleaned = queryString.startsWith('?') ? queryString.slice(1) : queryString;
+  for (const part of cleaned.split('&')) {
+    if (!part) continue;
+    const eqIdx = part.indexOf('=');
+    const rawKey = eqIdx === -1 ? part : part.slice(0, eqIdx);
+    const rawVal = eqIdx === -1 ? '' : part.slice(eqIdx + 1);
+    try {
+      const key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
+      const val = decodeURIComponent(rawVal.replace(/\+/g, ' '));
+      if (key) out[key] = val;
+    } catch {
+      if (rawKey) out[rawKey] = rawVal;
+    }
+  }
+  return out;
+}
+
+/**
  * Parses either a human-readable remote pairing short code (`OLK-8492-3175`)
- * or a pasted pairing link (`ollalink://pair?code=OLK-8492-3175&relay=wss://...`).
+ * or a pasted/scanned pairing link (`ollalink://pair?code=OLK-8492-3175&relay=wss://...`).
+ * Implemented without `new URL()` / `URLSearchParams.get()` for 100% React Native Hermes compatibility.
  */
 export function parseRemotePairInput(input: string): ParsedRemotePairInput | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
   if (/^ollalink:\/\/pair/i.test(trimmed)) {
-    try {
-      const url = new URL(trimmed);
-      const code = url.searchParams.get('code')?.trim().toUpperCase();
-      const relay = url.searchParams.get('relay')?.trim();
-      if (code && /^OLK-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
-        return { code, relayUrl: relay || undefined };
-      }
-    } catch {
-      return null;
+    const qIdx = trimmed.indexOf('?');
+    if (qIdx === -1) return null;
+    const hashIdx = trimmed.indexOf('#', qIdx);
+    const queryPart = hashIdx === -1 ? trimmed.slice(qIdx + 1) : trimmed.slice(qIdx + 1, hashIdx);
+    const params = parseQueryStringSafe(queryPart);
+    const code = params.code?.trim().toUpperCase();
+    const relay = params.relay?.trim();
+    if (code && /^OLK-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
+      return { code, relayUrl: relay || undefined };
     }
     return null;
   }

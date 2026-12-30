@@ -4,7 +4,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'OllaLink',
   slug: 'ollalink',
-  version: '1.0.0',
+  version: '1.1.0',
   orientation: 'default',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
@@ -32,6 +32,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     'expo-sqlite',
     'expo-secure-store',
+    [
+      'expo-camera',
+      {
+        cameraPermission:
+          'OllaLink 需要使用相机扫描远程配对二维码，或拍摄照片发送给多模态视觉大模型。',
+      },
+    ],
     './plugins/withLocalNetwork.js',
   ],
 });

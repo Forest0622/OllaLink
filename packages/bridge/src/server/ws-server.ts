@@ -16,8 +16,9 @@ import { LocalOllamaClient } from '../ollama/client.js';
 import { PairingManager, type PairingPromptEvent } from '../pairing/manager.js';
 import { BridgeStore } from '../pairing/store.js';
 import { BridgeRelayClient, type RelayClientTransport } from '../relay/client.js';
+import { handleLocalPairHttpRequest } from './pair-web.js';
 
-export const BRIDGE_VERSION = '1.0.0';
+export const BRIDGE_VERSION = '1.1.0';
 
 interface ClientTransport {
   send(raw: string): void;
@@ -82,10 +83,30 @@ export class BridgeServer {
     relayUrl?: string;
   }> {
     const httpServer = http.createServer((req, res) => {
-      void this.blobProxy.handleHttpRequest(req, res).then((handled) => {
-        if (!handled) {
+      void (async () => {
+        const handledPair = await handleLocalPairHttpRequest(req, res, {
+          displayName: this.options.config.displayName,
+          hostPlatform: this.options.config.hostPlatform,
+          fingerprint: this.pairing.identity.fingerprint,
+          relayUrl: this.options.config.relayUrl,
+          isRelayConfigured: () => Boolean(this.relayClient && this.options.config.relayUrl),
+          registerRemotePairCode: (code, ttlSec) => this.registerRemotePairCode(code, ttlSec),
+          getLatestPendingPairing: () => this.pairing.getLatestPendingPairing(),
+          getPairedDeviceCount: () => this.store.listDevices().length,
+        });
+        if (handledPair) return;
+
+        const handledBlob = await this.blobProxy.handleHttpRequest(req, res);
+        if (!handledBlob) {
           res.writeHead(404, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ error: 'not_found' }));
+        }
+      })().catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'internal_error' }));
+        } else {
+          res.end();
         }
       });
     });

@@ -19,7 +19,7 @@ function withLocalNetwork(config) {
       'OllaLink 需要访问相册，以便将图片发送给多模态视觉大模型进行分析。';
     mod.modResults.NSCameraUsageDescription =
       mod.modResults.NSCameraUsageDescription ||
-      'OllaLink 需要使用相机拍照，以便将画面发送给多模态视觉大模型进行分析。';
+      'OllaLink 需要使用相机扫描远程配对二维码，或拍照发送给多模态视觉大模型进行分析。';
 
     const existingServices = Array.isArray(mod.modResults.NSBonjourServices)
       ? mod.modResults.NSBonjourServices

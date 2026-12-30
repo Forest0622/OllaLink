@@ -18,6 +18,8 @@ import {
   type ClientFrame,
 } from '@ollalink/protocol';
 import { assertLoopbackOllamaUrl, resolveBridgeConfig } from '../config';
+import { renderSvgQr, renderTerminalQr } from '../pairing/qr';
+import { isLoopbackRemoteAddress } from '../server/pair-web';
 import { BridgeServer } from '../server/ws-server';
 
 function sendClientFrame(ws: WebSocket, frame: ClientFrame, e2ee?: E2eeSession | null): void {
@@ -69,6 +71,10 @@ function waitForFrame(
 function createMockOllamaServer(
   onAbort?: () => void,
   onImagesReceived?: (images: string[] | undefined) => void,
+  onChatPayload?: (payload: {
+    messages: Array<{ role?: string; content: string; images?: string[] }>;
+    options?: Record<string, number>;
+  }) => void,
 ): http.Server {
   let loadedModels = [
     {
@@ -134,8 +140,10 @@ function createMockOllamaServer(
       req.on('data', (chunk) => (body += chunk));
       req.on('end', () => {
         const parsed = JSON.parse(body) as {
-          messages: Array<{ content: string; images?: string[] }>;
+          messages: Array<{ role?: string; content: string; images?: string[] }>;
+          options?: Record<string, number>;
         };
+        onChatPayload?.(parsed);
         const lastMsg = parsed.messages[parsed.messages.length - 1];
         onImagesReceived?.(lastMsg?.images);
         const lastText = lastMsg?.content ?? '';
@@ -189,6 +197,29 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
     }
   });
 
+  it('renders terminal and SVG QR codes and enforces loopback-only access on /pair GUI', async () => {
+    const uri = 'ollalink://pair?code=OLK-8492-3175&relay=wss%3A%2F%2Frelay.example.workers.dev';
+    const plain = renderTerminalQr(uri, { ansi: false });
+    const plainLines = plain.split('\n');
+    expect(plainLines.length).toBeGreaterThanOrEqual(12);
+    expect(plainLines[0]?.length).toBe(plainLines[plainLines.length - 1]?.length);
+    expect(plain).toMatch(/[█▀▄]/);
+
+    const ansi = renderTerminalQr(uri, { ansi: true });
+    expect(ansi).toContain('\x1b[30;47m');
+    expect(ansi).toContain('\x1b[0m');
+
+    const svg = await renderSvgQr(uri);
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('</svg>');
+
+    expect(isLoopbackRemoteAddress('127.0.0.1')).toBe(true);
+    expect(isLoopbackRemoteAddress('::1')).toBe(true);
+    expect(isLoopbackRemoteAddress('::ffff:127.0.0.1')).toBe(true);
+    expect(isLoopbackRemoteAddress('192.168.1.50')).toBe(false);
+    expect(isLoopbackRemoteAddress('::ffff:10.0.0.2')).toBe(false);
+  });
+
   it('rejects non-loopback Ollama upstream URLs', () => {
     expect(assertLoopbackOllamaUrl('http://127.0.0.1:11434')).toBe('http://127.0.0.1:11434');
     expect(assertLoopbackOllamaUrl('http://localhost:11434')).toBe('http://localhost:11434');
@@ -199,12 +230,19 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
   it('enforces auth gate, E2EE pairing, plaintext downgrade rejection, blob ticket Range serving, E2EE reconnect & revocation', async () => {
     let abortObserved = false;
     let observedImages: string[] | undefined;
+    let observedChatOptions: Record<string, number> | undefined;
+    let observedSystemPrompt: string | undefined;
     const mockOllama = createMockOllamaServer(
       () => {
         abortObserved = true;
       },
       (imgs) => {
         if (imgs) observedImages = imgs;
+      },
+      (payload) => {
+        if (payload.options) observedChatOptions = payload.options;
+        const sys = payload.messages.find((m) => m.role === 'system');
+        if (sys) observedSystemPrompt = sys.content;
       },
     );
 
@@ -244,6 +282,16 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
 
     const { port, bridgeId } = await bridge.start();
     cleanupFns.push(() => bridge.stop());
+
+    // 0. Local loopback GUI pairing page & status endpoint work on 127.0.0.1
+    const pairHtmlRes = await fetch(`http://127.0.0.1:${port}/pair`);
+    expect(pairHtmlRes.status).toBe(200);
+    expect(await pairHtmlRes.text()).toContain('OllaLink · Test Linux GPU');
+    const pairStatusRes = await fetch(`http://127.0.0.1:${port}/pair/api/status`);
+    expect(pairStatusRes.status).toBe(200);
+    const pairStatusJson = (await pairStatusRes.json()) as { pending: unknown; displayName: string };
+    expect(pairStatusJson.displayName).toBe('Test Linux GPU');
+    expect(pairStatusJson.pending).toBeNull();
 
     // 1. Connect mobile client
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
@@ -392,7 +440,11 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
         type: 'chat.send',
         requestId: 'c-1',
         model: 'qwen3.5:4b',
-        messages: [{ role: 'user', content: 'hi', images: ['iVBORw0KGgo='] }],
+        messages: [
+          { role: 'system', content: 'Be concise.' },
+          { role: 'user', content: 'hi', images: ['iVBORw0KGgo='] },
+        ],
+        options: { numCtx: 16384, temperature: 0.3, topP: 0.85 },
       },
       e2ee,
     );
@@ -427,6 +479,8 @@ describe('@ollalink/bridge security, E2EE, blob proxy & relay e2e flow', () => {
     expect(receivedContent.join('')).toBe('Hello OllaLink!');
     expect(tokPerSec).toBe(40);
     expect(observedImages).toEqual(['iVBORw0KGgo=']);
+    expect(observedSystemPrompt).toBe('Be concise.');
+    expect(observedChatOptions).toEqual({ num_ctx: 16384, temperature: 0.3, top_p: 0.85 });
 
     // 7b. Phase 4 Remote Compute Control: system.status, models.unload, models.ps, models.pull
     sendClientFrame(ws, { type: 'system.status', requestId: 'sys-1' }, e2ee);

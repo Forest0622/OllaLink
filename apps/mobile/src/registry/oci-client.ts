@@ -1,3 +1,4 @@
+import { AppState, type NativeEventSubscription } from 'react-native';
 import * as Device from 'expo-device';
 import * as FileSystem from 'expo-file-system';
 import { sha256 } from '@noble/hashes/sha256';
@@ -40,6 +41,11 @@ export interface ModelPreflightPlan {
   usedMirror: boolean;
   expectedDigest: string | null;
   sizeBytes: number;
+  /** Optional multimodal vision projector (mmproj) layer declared in Ollama OCI manifest */
+  projectorDownloadUrl: string | null;
+  projectorOfficialSourceUrl: string | null;
+  projectorDigest: string | null;
+  projectorSizeBytes: number;
   systemBlobUrl: string | null;
   paramsBlobUrl: string | null;
   memory: MemoryPreflightEstimate;
@@ -71,12 +77,10 @@ function normalizeMirrorOrigin(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return null;
-  try {
-    const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-    return parsed.origin;
-  } catch {
-    return null;
-  }
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const match = withScheme.match(/^(https?):\/\/([^/?#]+)/i);
+  if (!match || !match[1] || !match[2]) return null;
+  return `${match[1].toLowerCase()}://${match[2]}`;
 }
 
 export function formatDownloadSpeed(bytesPerSec: number): string {
@@ -213,6 +217,10 @@ export async function preflightModelDownload(
       usedMirror: false,
       expectedDigest: null,
       sizeBytes,
+      projectorDownloadUrl: null,
+      projectorOfficialSourceUrl: null,
+      projectorDigest: null,
+      projectorSizeBytes: 0,
       systemBlobUrl: null,
       paramsBlobUrl: null,
       memory: estimateOnDeviceMemory({
@@ -274,6 +282,15 @@ export async function preflightModelDownload(
       : official;
   };
 
+  const officialProjectorUrl = layers.projector
+    ? ref.blobUrl(layers.projector.digest)
+    : null;
+  const projectorDownloadUrl =
+    officialProjectorUrl && usedMirror && customMirrorOrigin
+      ? officialProjectorUrl.replace(OFFICIAL_OLLAMA_ORIGIN, customMirrorOrigin)
+      : officialProjectorUrl;
+  const projectorSizeBytes = layers.projector?.size ?? 0;
+
   return {
     ref,
     canonicalId: ref.canonicalId,
@@ -282,10 +299,15 @@ export async function preflightModelDownload(
     usedMirror,
     expectedDigest: layers.model.digest.toLowerCase(),
     sizeBytes: layers.model.size,
+    projectorDownloadUrl,
+    projectorOfficialSourceUrl: officialProjectorUrl,
+    projectorDigest: layers.projector ? layers.projector.digest.toLowerCase() : null,
+    projectorSizeBytes,
     systemBlobUrl: layers.system ? rewriteSmallBlob(layers.system.digest) : null,
     paramsBlobUrl: layers.params ? rewriteSmallBlob(layers.params.digest) : null,
     memory: estimateOnDeviceMemory({
       modelSizeBytes: layers.model.size,
+      projectorSizeBytes,
       numCtx: Math.min(numCtx, 8192),
       totalDeviceMemoryBytes: totalMem,
     }),
@@ -351,16 +373,59 @@ export interface PullControllerCallbacks {
 export class OciModelDownloader {
   private resumable: FileSystem.DownloadResumable | null = null;
   private currentPlan: ModelPreflightPlan | null = null;
+  private startOptions: StartDownloadOptions = {};
   private partUri: string | null = null;
   private finalUri: string | null = null;
+  private projectorPartUri: string | null = null;
+  private projectorFinalUri: string | null = null;
   private routeLabel: DownloadRouteLabel = '官方源';
+  private isLanRoute = false;
+  private activeDownloadStage: 'model' | 'projector' = 'model';
   private cancelled = false;
   private paused = false;
+  private autoPausedForBackground = false;
+  private appStateSub: NativeEventSubscription | null = null;
   private callbacks: PullControllerCallbacks | null = null;
 
   private lastSampleTimeMs = 0;
   private lastSampleBytes = 0;
   private smoothedSpeed = 0;
+
+  private attachAppStateListener(): void {
+    this.detachAppStateListener();
+    this.appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (!this.resumable || !this.currentPlan || this.cancelled) return;
+      if (nextState === 'background' || nextState === 'inactive') {
+        // iOS terminates LAN HTTP connections when moved to background; proactively pause to preserve resumeData.
+        if (this.isLanRoute && !this.paused) {
+          this.autoPausedForBackground = true;
+          void this.pause(true);
+        }
+      } else if (nextState === 'active') {
+        if (this.autoPausedForBackground && this.paused) {
+          this.autoPausedForBackground = false;
+          void this.resume();
+        }
+      }
+    });
+  }
+
+  private detachAppStateListener(): void {
+    if (this.appStateSub) {
+      this.appStateSub.remove();
+      this.appStateSub = null;
+    }
+    this.autoPausedForBackground = false;
+  }
+
+  private async cleanupPartialFiles(): Promise<void> {
+    if (this.partUri) {
+      await FileSystem.deleteAsync(this.partUri, { idempotent: true });
+    }
+    if (this.projectorPartUri) {
+      await FileSystem.deleteAsync(this.projectorPartUri, { idempotent: true });
+    }
+  }
 
   async start(
     plan: ModelPreflightPlan,
@@ -373,22 +438,26 @@ export class OciModelDownloader {
     const slug = sanitizeFileSlug(plan.canonicalId);
     const partUri = `${dir}${slug}.gguf.part`;
     const finalUri = `${dir}${slug}.gguf`;
+    const projectorPartUri = `${dir}${slug}.mmproj.gguf.part`;
+    const projectorFinalUri = `${dir}${slug}.mmproj.gguf`;
 
     this.cancelled = false;
     this.paused = false;
+    this.autoPausedForBackground = false;
+    this.activeDownloadStage = 'model';
     this.currentPlan = plan;
+    this.startOptions = options;
     this.partUri = partUri;
     this.finalUri = finalUri;
+    this.projectorPartUri = projectorPartUri;
+    this.projectorFinalUri = projectorFinalUri;
     this.callbacks = callbacks;
     this.lastSampleTimeMs = Date.now();
     this.lastSampleBytes = 0;
     this.smoothedSpeed = 0;
 
-    // Remove stale partial file from a previous failed attempt
-    const existingPart = await FileSystem.getInfoAsync(partUri);
-    if (existingPart.exists) {
-      await FileSystem.deleteAsync(partUri, { idempotent: true });
-    }
+    // Remove stale partial files from a previous failed attempt
+    await this.cleanupPartialFiles();
 
     // Attempt Mac Bridge LAN acceleration first when connected over Wi-Fi LAN
     let effectiveUrl = plan.downloadUrl;
@@ -410,6 +479,7 @@ export class OciModelDownloader {
       }
     }
     this.routeLabel = routeLabel;
+    this.isLanRoute = effectiveUrl.startsWith('http://');
 
     callbacks.onUpdate({
       modelId: plan.canonicalId,
@@ -425,7 +495,11 @@ export class OciModelDownloader {
     const downloadResumable = FileSystem.createDownloadResumable(
       effectiveUrl,
       partUri,
-      {},
+      {
+        sessionType: this.isLanRoute
+          ? FileSystem.FileSystemSessionType.FOREGROUND
+          : FileSystem.FileSystemSessionType.BACKGROUND,
+      },
       (dp) => {
         if (this.cancelled || this.paused) return;
         const now = Date.now();
@@ -467,46 +541,68 @@ export class OciModelDownloader {
     );
 
     this.resumable = downloadResumable;
+    this.attachAppStateListener();
     await this.runDownloadPromise(downloadResumable.downloadAsync());
   }
 
-  async pause(): Promise<void> {
+  async pause(isBackgroundAuto = false): Promise<void> {
     if (!this.resumable || !this.currentPlan || this.paused) return;
     this.paused = true;
+    if (!isBackgroundAuto) {
+      this.autoPausedForBackground = false;
+    }
     try {
       await this.resumable.pauseAsync();
-      const info = this.partUri ? await FileSystem.getInfoAsync(this.partUri) : null;
-      const written = info && info.exists && 'size' in info ? info.size : 0;
-      const total = this.currentPlan.sizeBytes;
+      const targetPart =
+        this.activeDownloadStage === 'projector' ? this.projectorPartUri : this.partUri;
+      const targetTotal =
+        this.activeDownloadStage === 'projector'
+          ? this.currentPlan.projectorSizeBytes
+          : this.currentPlan.sizeBytes;
+      const info = targetPart ? await FileSystem.getInfoAsync(targetPart) : null;
+      const written = info && info.exists && 'size' in info ? info.size : this.lastSampleBytes;
       this.callbacks?.onUpdate({
-        modelId: this.currentPlan.canonicalId,
+        modelId:
+          this.activeDownloadStage === 'projector'
+            ? `${this.currentPlan.canonicalId} (mmproj)`
+            : this.currentPlan.canonicalId,
         phase: 'paused',
         downloadedBytes: written,
-        totalBytes: total,
-        progress: total > 0 ? Math.min(1, written / total) : 0,
+        totalBytes: targetTotal,
+        progress: targetTotal > 0 ? Math.min(1, written / targetTotal) : 0,
         speedBytesPerSec: 0,
         etaSeconds: null,
         routeLabel: this.routeLabel,
       });
     } catch {
-      // Ignore pause errors if already finished
+      // Ignore pause errors if already finished or OS suspended socket
     }
   }
 
   async resume(): Promise<void> {
     if (!this.resumable || !this.currentPlan || !this.paused) return;
     this.paused = false;
+    this.autoPausedForBackground = false;
     this.lastSampleTimeMs = Date.now();
     this.smoothedSpeed = 0;
-    const info = this.partUri ? await FileSystem.getInfoAsync(this.partUri) : null;
-    const written = info && info.exists && 'size' in info ? info.size : 0;
+    const targetPart =
+      this.activeDownloadStage === 'projector' ? this.projectorPartUri : this.partUri;
+    const targetTotal =
+      this.activeDownloadStage === 'projector'
+        ? this.currentPlan.projectorSizeBytes
+        : this.currentPlan.sizeBytes;
+    const info = targetPart ? await FileSystem.getInfoAsync(targetPart) : null;
+    const written = info && info.exists && 'size' in info ? info.size : this.lastSampleBytes;
     this.lastSampleBytes = written;
     this.callbacks?.onUpdate({
-      modelId: this.currentPlan.canonicalId,
+      modelId:
+        this.activeDownloadStage === 'projector'
+          ? `${this.currentPlan.canonicalId} (mmproj)`
+          : this.currentPlan.canonicalId,
       phase: 'downloading',
       downloadedBytes: written,
-      totalBytes: this.currentPlan.sizeBytes,
-      progress: this.currentPlan.sizeBytes > 0 ? Math.min(1, written / this.currentPlan.sizeBytes) : 0,
+      totalBytes: targetTotal,
+      progress: targetTotal > 0 ? Math.min(1, written / targetTotal) : 0,
       speedBytesPerSec: 0,
       etaSeconds: null,
       routeLabel: this.routeLabel,
@@ -517,6 +613,7 @@ export class OciModelDownloader {
   async cancel(): Promise<void> {
     this.cancelled = true;
     this.paused = false;
+    this.detachAppStateListener();
     if (this.resumable) {
       try {
         await this.resumable.cancelAsync();
@@ -525,12 +622,13 @@ export class OciModelDownloader {
       }
       this.resumable = null;
     }
-    if (this.partUri) {
-      await FileSystem.deleteAsync(this.partUri, { idempotent: true });
-    }
+    await this.cleanupPartialFiles();
     this.currentPlan = null;
+    this.startOptions = {};
     this.partUri = null;
     this.finalUri = null;
+    this.projectorPartUri = null;
+    this.projectorFinalUri = null;
   }
 
   private async runDownloadPromise(
@@ -600,14 +698,127 @@ export class OciModelDownloader {
         verifiedDigest = computed;
       }
 
-      // 3. Fetch optional Ollama system prompt & stop words
+      // 3. Optional multimodal projector (mmproj) blob download & integrity check
+      let mmprojPath: string | null = null;
+      let mmprojDigest: string | null = null;
+      let mmprojSizeBytes: number | null = null;
+
+      if (
+        plan.projectorDownloadUrl &&
+        plan.projectorOfficialSourceUrl &&
+        this.projectorPartUri &&
+        this.projectorFinalUri
+      ) {
+        const projPart = this.projectorPartUri;
+        const projFinal = this.projectorFinalUri;
+        let projUrl = plan.projectorDownloadUrl;
+        let projRoute: DownloadRouteLabel = plan.usedMirror ? '镜像加速' : '官方源';
+
+        if (this.startOptions.lanAccelerator) {
+          try {
+            const ticket = await this.startOptions.lanAccelerator({
+              modelRef: `${plan.canonicalId}:mmproj`,
+              digest: plan.projectorDigest ?? undefined,
+              sourceUrl: plan.projectorOfficialSourceUrl,
+            });
+            if (ticket?.url) {
+              projUrl = ticket.url;
+              projRoute = ticket.cachedOnMac ? '主机局域网秒传' : '主机局域网代理';
+            }
+          } catch {
+            // Fall back to direct/mirror URL
+          }
+        }
+
+        const projIsLan = projUrl.startsWith('http://');
+        this.activeDownloadStage = 'projector';
+        this.isLanRoute = projIsLan;
+        const projDownload = FileSystem.createDownloadResumable(
+          projUrl,
+          projPart,
+          {
+            sessionType: projIsLan
+              ? FileSystem.FileSystemSessionType.FOREGROUND
+              : FileSystem.FileSystemSessionType.BACKGROUND,
+          },
+          (dp) => {
+            if (this.cancelled || this.paused) return;
+            const total =
+              dp.totalBytesExpectedToWrite > 0
+                ? dp.totalBytesExpectedToWrite
+                : plan.projectorSizeBytes;
+            const ratio = total > 0 ? Math.min(1, dp.totalBytesWritten / total) : 0;
+            callbacks.onUpdate({
+              modelId: `${plan.canonicalId} (mmproj)`,
+              phase: 'downloading',
+              downloadedBytes: dp.totalBytesWritten,
+              totalBytes: total,
+              progress: ratio,
+              speedBytesPerSec: 0,
+              etaSeconds: null,
+              routeLabel: projRoute,
+            });
+          },
+        );
+        this.resumable = projDownload;
+        const projRes = await projDownload.downloadAsync();
+        if (this.cancelled || this.paused) return;
+        if (!projRes || (projRes.status && projRes.status >= 400)) {
+          throw new Error(`视觉投影层（mmproj）下载失败（HTTP ${projRes?.status ?? '未知'}）`);
+        }
+
+        const projInfo = await FileSystem.getInfoAsync(projPart);
+        if (!projInfo.exists || !('size' in projInfo) || projInfo.size <= 0) {
+          throw new Error('视觉投影层（mmproj）文件为空或已丢失');
+        }
+        const actualProjSize = projInfo.size;
+        await inspectGgufHeaderOnDisk(projPart);
+
+        let verifiedProjDigest = plan.projectorDigest ?? `size:${actualProjSize}`;
+        if (plan.projectorDigest) {
+          const computedProj = await computeFileSha256Streaming(
+            projPart,
+            actualProjSize,
+            (ratio) => {
+              callbacks.onUpdate({
+                modelId: `${plan.canonicalId} (mmproj)`,
+                phase: 'verifying',
+                downloadedBytes: Math.round(actualProjSize * ratio),
+                totalBytes: actualProjSize,
+                progress: ratio,
+                speedBytesPerSec: 0,
+                etaSeconds: null,
+                routeLabel: projRoute,
+              });
+            },
+            () => this.cancelled,
+          );
+          if (computedProj.toLowerCase() !== plan.projectorDigest.toLowerCase()) {
+            await FileSystem.deleteAsync(projPart, { idempotent: true });
+            throw new Error('视觉投影层（mmproj）SHA-256 校验未通过，请重试');
+          }
+          verifiedProjDigest = computedProj;
+        }
+
+        const existingProjFinal = await FileSystem.getInfoAsync(projFinal);
+        if (existingProjFinal.exists) {
+          await FileSystem.deleteAsync(projFinal, { idempotent: true });
+        }
+        await FileSystem.moveAsync({ from: projPart, to: projFinal });
+
+        mmprojPath = projFinal;
+        mmprojDigest = verifiedProjDigest;
+        mmprojSizeBytes = actualProjSize;
+      }
+
+      // 4. Fetch optional Ollama system prompt & stop words
       const [systemPrompt, paramsRaw] = await Promise.all([
         fetchSmallTextBlob(plan.systemBlobUrl),
         fetchSmallTextBlob(plan.paramsBlobUrl),
       ]);
       const stopWords = extractStopWords(paramsRaw);
 
-      // 4. Atomic rename `.part` -> `.gguf` & persist to SQLite
+      // 5. Atomic rename `.part` -> `.gguf` & persist to SQLite
       const existingFinal = await FileSystem.getInfoAsync(finalUri);
       if (existingFinal.exists) {
         await FileSystem.deleteAsync(finalUri, { idempotent: true });
@@ -618,6 +829,9 @@ export class OciModelDownloader {
         modelId: plan.canonicalId,
         digest: verifiedDigest,
         ggufPath: finalUri,
+        mmprojPath,
+        mmprojDigest,
+        mmprojSizeBytes,
         systemPrompt,
         stopWordsJson: stopWords.length > 0 ? JSON.stringify(stopWords) : null,
         sizeBytes: actualSize,
@@ -626,23 +840,157 @@ export class OciModelDownloader {
       };
       upsertLocalModel(record);
 
+      this.detachAppStateListener();
       this.resumable = null;
       this.currentPlan = null;
+      this.startOptions = {};
       this.partUri = null;
       this.finalUri = null;
+      this.projectorPartUri = null;
+      this.projectorFinalUri = null;
       callbacks.onComplete(record);
     } catch (err) {
       if (this.cancelled || this.paused) {
         return;
       }
+
+      // If iOS suspended the socket during a background transition, keep the task resumable instead of failing
+      if (AppState.currentState !== 'active' && this.resumable) {
+        this.paused = true;
+        this.autoPausedForBackground = true;
+        callbacks.onUpdate({
+          modelId: plan.canonicalId,
+          phase: 'paused',
+          downloadedBytes: this.lastSampleBytes,
+          totalBytes: plan.sizeBytes,
+          progress: plan.sizeBytes > 0 ? Math.min(1, this.lastSampleBytes / plan.sizeBytes) : 0,
+          speedBytesPerSec: 0,
+          etaSeconds: null,
+          routeLabel: this.routeLabel,
+        });
+        return;
+      }
+
+      // Unrecoverable error: immediately clean up half-downloaded `.part` files so zero junk remains on device
+      this.detachAppStateListener();
+      this.resumable = null;
+      await this.cleanupPartialFiles();
+      this.currentPlan = null;
+      this.startOptions = {};
+      this.partUri = null;
+      this.finalUri = null;
+      this.projectorPartUri = null;
+      this.projectorFinalUri = null;
+
       const message = err instanceof Error ? err.message : '模型下载失败';
       callbacks.onError(plan.canonicalId, message);
     }
   }
 }
 
+/**
+ * Sweeps any orphaned `.part` temporary model files left over from past crashes or
+ * interrupted downloads on app startup so mobile storage stays spotless.
+ */
+export async function cleanupOrphanPartFiles(): Promise<number> {
+  try {
+    const dir = getModelsDirUri();
+    const info = await FileSystem.getInfoAsync(dir);
+    if (!info.exists) return 0;
+    const entries = await FileSystem.readDirectoryAsync(dir);
+    let removed = 0;
+    for (const name of entries) {
+      if (name.endsWith('.part')) {
+        await FileSystem.deleteAsync(`${dir}${name}`, { idempotent: true });
+        removed += 1;
+      }
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Downloads and attaches a companion Hugging Face `mmproj-*.gguf` vision projector
+ * to an already-downloaded local GGUF model (useful for HF Gemma 3 / Qwen2.5-VL GGUFs).
+ */
+export async function downloadCompanionMmproj(
+  model: LocalModelRecord,
+  rawMmprojUrl: string,
+  onProgress?: (phase: 'downloading' | 'verifying', ratio: number) => void,
+  lanAccelerator?: StartDownloadOptions['lanAccelerator'],
+): Promise<LocalModelRecord> {
+  const parsed = parseModelReference(rawMmprojUrl);
+  if (parsed.kind !== 'hf-gguf') {
+    throw new Error('请粘贴 Hugging Face 上对应的 mmproj .gguf 文件直链');
+  }
+
+  const dir = await ensureModelsDir();
+  const slug = sanitizeFileSlug(model.modelId);
+  const partUri = `${dir}${slug}.mmproj.gguf.part`;
+  const finalUri = `${dir}${slug}.mmproj.gguf`;
+
+  await FileSystem.deleteAsync(partUri, { idempotent: true });
+
+  let effectiveUrl = parsed.url;
+  if (lanAccelerator) {
+    try {
+      const ticket = await lanAccelerator({
+        modelRef: `${model.modelId}:mmproj`,
+        sourceUrl: parsed.url,
+      });
+      if (ticket?.url) {
+        effectiveUrl = ticket.url;
+      }
+    } catch {
+      // Fall back to direct HF URL
+    }
+  }
+
+  onProgress?.('downloading', 0);
+  const resumable = FileSystem.createDownloadResumable(effectiveUrl, partUri, {}, (dp) => {
+    const ratio =
+      dp.totalBytesExpectedToWrite > 0
+        ? Math.min(1, dp.totalBytesWritten / dp.totalBytesExpectedToWrite)
+        : 0;
+    onProgress?.('downloading', ratio);
+  });
+
+  const res = await resumable.downloadAsync();
+  if (!res || (res.status && res.status >= 400)) {
+    await FileSystem.deleteAsync(partUri, { idempotent: true });
+    throw new Error(`mmproj 下载失败（HTTP ${res?.status ?? '未知'}）`);
+  }
+
+  const info = await FileSystem.getInfoAsync(partUri);
+  if (!info.exists || !('size' in info) || info.size <= 0) {
+    await FileSystem.deleteAsync(partUri, { idempotent: true });
+    throw new Error('下载的 mmproj 文件为空');
+  }
+
+  onProgress?.('verifying', 0.5);
+  await inspectGgufHeaderOnDisk(partUri);
+
+  await FileSystem.deleteAsync(finalUri, { idempotent: true });
+  await FileSystem.moveAsync({ from: partUri, to: finalUri });
+
+  const updated: LocalModelRecord = {
+    ...model,
+    mmprojPath: finalUri,
+    mmprojDigest: `size:${info.size}`,
+    mmprojSizeBytes: info.size,
+  };
+  upsertLocalModel(updated);
+  return updated;
+}
+
 export async function removeLocalModelFromDisk(model: LocalModelRecord): Promise<void> {
   await FileSystem.deleteAsync(model.ggufPath, { idempotent: true });
   await FileSystem.deleteAsync(`${model.ggufPath}.part`, { idempotent: true });
+  if (model.mmprojPath) {
+    await FileSystem.deleteAsync(model.mmprojPath, { idempotent: true });
+    await FileSystem.deleteAsync(`${model.mmprojPath}.part`, { idempotent: true });
+  }
   deleteLocalModel(model.modelId);
 }

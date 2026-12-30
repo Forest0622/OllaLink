@@ -242,6 +242,10 @@ export class BlobProxyManager {
       }
 
       const nodeStream = Readable.fromWeb(upstream.body as never);
+      nodeStream.on('error', () => {
+        // Ignore expected AbortError when mobile client pauses/disconnects mid-download
+        if (!res.writableEnded) res.end();
+      });
       nodeStream.pipe(res);
       req.once('close', () => nodeStream.destroy());
     } catch {

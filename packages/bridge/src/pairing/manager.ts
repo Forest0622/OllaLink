@@ -349,6 +349,32 @@ export class PairingManager {
       sendDesktopPairingNotification(event);
     }
   }
+
+  /**
+   * Returns the most recent active (unexpired) 6-digit pairing request so the local
+   * loopback pairing page (`http://127.0.0.1:11435/pair`) can display the confirmation code live.
+   */
+  getLatestPendingPairing(): {
+    sessionId: string;
+    mobileName: string;
+    pairingCode: string;
+    expiresInSec: number;
+  } | null {
+    this.pruneExpired();
+    let latest: PendingPairSession | null = null;
+    for (const session of this.pairSessions.values()) {
+      if (!latest || session.expiresAtMs > latest.expiresAtMs) {
+        latest = session;
+      }
+    }
+    if (!latest) return null;
+    return {
+      sessionId: latest.sessionId,
+      mobileName: latest.mobileName,
+      pairingCode: latest.pairingCode,
+      expiresInSec: Math.max(0, Math.ceil((latest.expiresAtMs - Date.now()) / 1000)),
+    };
+  }
 }
 
 export interface DesktopNotificationRunner {

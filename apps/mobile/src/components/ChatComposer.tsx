@@ -42,10 +42,31 @@ export function ChatComposer() {
   const isStreaming = useAppStore((s) => s.isStreaming);
   const activeModel = useAppStore((s) => s.activeModel);
   const activeProvider = useAppStore((s) => s.activeProvider);
+  const localModels = useAppStore((s) => s.localModels);
   const connectionStatus = useAppStore((s) => s.connectionStatus);
   const setModelPickerOpen = useAppStore((s) => s.setModelPickerOpen);
   const sendMessage = useAppStore((s) => s.sendMessage);
   const abortStreaming = useAppStore((s) => s.abortStreaming);
+
+  const activeLocalHasVision =
+    activeProvider === 'on-device' &&
+    Boolean(localModels.find((m) => m.modelId === activeModel)?.mmprojPath);
+
+  const warnIfOnDeviceLacksVision = () => {
+    if (activeProvider === 'on-device' && !activeLocalHasVision) {
+      Alert.alert(
+        '当前本地模型不支持识图',
+        '该本地模型未包含多模态视觉投影层（mmproj）。可切换至「远程主机」视觉模型，或拉取带 mmproj 的端侧视觉模型（如 moondream）。',
+        [
+          { text: '稍后再说', style: 'cancel' },
+          {
+            text: '切换模型',
+            onPress: () => setModelPickerOpen(true),
+          },
+        ],
+      );
+    }
+  };
 
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !isStreaming;
 
@@ -96,12 +117,7 @@ export function ChatComposer() {
       Alert.alert('读取图片失败', '无法编码所选图片，请重试。');
       return;
     }
-    if (activeProvider === 'on-device') {
-      Alert.alert(
-        '提示',
-        '当前处于「手机本地」文本模型模式，建议切换至「远程主机」的多模态视觉模型（如 qwen2.5vl / llava / gemma3）以获得识图能力。',
-      );
-    }
+    warnIfOnDeviceLacksVision();
     appendAttachment({
       id: `img-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
       kind: 'image',
@@ -125,6 +141,7 @@ export function ChatComposer() {
     if (res.canceled || !res.assets?.[0]) return;
     const asset = res.assets[0];
     if (!asset.base64) return;
+    warnIfOnDeviceLacksVision();
     appendAttachment({
       id: `cam-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
       kind: 'image',

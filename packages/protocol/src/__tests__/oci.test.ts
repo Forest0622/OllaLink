@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   estimateOnDeviceMemory,
+  evaluateOnDeviceModelFit,
   extractOllamaManifestLayers,
+  getDeviceOnDeviceSummary,
   parseGgufHeader,
   parseModelReference,
+  parseModelSizeHints,
 } from '../index';
 
 function buildMinimalGguf(kvs: Array<{ key: string; value: string }>): Uint8Array {
@@ -84,7 +87,7 @@ describe('@ollalink/protocol OCI v2 & GGUF helpers', () => {
     }
   });
 
-  it('extracts GGUF model, template, and system layers from OCI v2 manifest', () => {
+  it('extracts GGUF model, projector (mmproj), template, and system layers from OCI v2 manifest', () => {
     const layers = extractOllamaManifestLayers({
       schemaVersion: 2,
       mediaType: 'application/vnd.docker.distribution.manifest.v2+json',
@@ -95,6 +98,11 @@ describe('@ollalink/protocol OCI v2 & GGUF helpers', () => {
           size: 397807936,
         },
         {
+          mediaType: 'application/vnd.ollama.image.projector',
+          digest: 'sha256:' + 'c'.repeat(64),
+          size: 624123456,
+        },
+        {
           mediaType: 'application/vnd.ollama.image.system',
           digest: 'sha256:' + 'b'.repeat(64),
           size: 68,
@@ -102,10 +110,11 @@ describe('@ollalink/protocol OCI v2 & GGUF helpers', () => {
       ],
     });
     expect(layers.model.size).toBe(397807936);
+    expect(layers.projector?.size).toBe(624123456);
     expect(layers.system?.size).toBe(68);
   });
 
-  it('evaluates mobile OOM memory pre-flight thresholds accurately', () => {
+  it('evaluates mobile OOM memory pre-flight thresholds accurately including projector weight', () => {
     const safe = estimateOnDeviceMemory({
       modelSizeBytes: 400_000_000,
       numCtx: 4096,
@@ -113,12 +122,52 @@ describe('@ollalink/protocol OCI v2 & GGUF helpers', () => {
     });
     expect(safe.level).toBe('safe');
 
+    const withProjector = estimateOnDeviceMemory({
+      modelSizeBytes: 3_500_000_000,
+      projectorSizeBytes: 700_000_000,
+      numCtx: 4096,
+      totalDeviceMemoryBytes: 8_000_000_000,
+    });
+    expect(withProjector.modelSizeBytes).toBe(4_200_000_000);
+    expect(withProjector.level).toBe('danger');
+
     const danger = estimateOnDeviceMemory({
       modelSizeBytes: 8_900_000_000,
       numCtx: 32768,
       totalDeviceMemoryBytes: 8_000_000_000,
     });
     expect(danger.level).toBe('danger');
+  });
+
+  it('recommends on-device quantization & RAM fit across 6GB / 8GB / 16GB devices', () => {
+    const ram6g = 6 * 1024 ** 3;
+    const ram8g = 8 * 1024 ** 3;
+    const ram16g = 16 * 1024 ** 3;
+
+    expect(parseModelSizeHints('qwen3:1.7b-q8_0').quantization).toBe('Q8_0');
+    expect(parseModelSizeHints('qwen3:1.7b-q8_0').paramBillions).toBe(1.7);
+
+    expect(
+      evaluateOnDeviceModelFit({ modelInput: 'qwen2.5:0.5b', totalDeviceMemoryBytes: ram6g })?.badge,
+    ).toBe('Recommended');
+    expect(
+      evaluateOnDeviceModelFit({ modelInput: 'qwen2.5:7b', totalDeviceMemoryBytes: ram8g })?.badge,
+    ).toBe('Use Remote');
+    expect(
+      evaluateOnDeviceModelFit({ modelInput: 'qwen2.5:7b', totalDeviceMemoryBytes: ram16g })?.badge,
+    ).toBe('Recommended');
+    expect(
+      evaluateOnDeviceModelFit({ modelInput: 'qwen2.5:14b', totalDeviceMemoryBytes: ram16g })?.badge,
+    ).toBe('Use Remote');
+    expect(
+      evaluateOnDeviceModelFit({ modelInput: 'qwen2.5:3b', totalDeviceMemoryBytes: ram6g })?.badge,
+    ).toBe('Recommended');
+    expect(
+      evaluateOnDeviceModelFit({ modelInput: 'qwen3.5:4b', totalDeviceMemoryBytes: ram6g })?.badge,
+    ).toBe('Tight RAM');
+
+    expect(getDeviceOnDeviceSummary(ram8g)).toContain('8.0 GB RAM');
+    expect(getDeviceOnDeviceSummary(ram16g)).toContain('16 GB RAM');
   });
 
   it('parses GGUF v3 header metadata and rejects invalid magic bytes', () => {

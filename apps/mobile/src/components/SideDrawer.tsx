@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
@@ -7,12 +7,17 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronRight, Settings, SquarePen } from 'lucide-react-native';
+import { ChevronRight, Search, Settings, SquarePen, X } from 'lucide-react-native';
 import { useAppStore } from '../state/useAppStore';
-import type { ConversationRecord } from '../storage/database';
+import {
+  searchConversations,
+  type ConversationRecord,
+  type ConversationSearchHit,
+} from '../storage/database';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII } from '../theme/tokens';
 
@@ -47,6 +52,52 @@ function groupByDate(conversations: ConversationRecord[]): DateSection[] {
   return sections;
 }
 
+function HighlightedSnippet({
+  text,
+  query,
+  baseColor,
+  matchColor,
+}: {
+  text: string;
+  query: string;
+  baseColor: string;
+  matchColor: string;
+}) {
+  const tokens = query
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length > 0);
+  if (tokens.length === 0) {
+    return (
+      <Text numberOfLines={2} style={[styles.hitSnippet, { color: baseColor }]}>
+        {text}
+      </Text>
+    );
+  }
+
+  const escaped = tokens
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .sort((a, b) => b.length - a.length);
+  const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
+  const parts = text.split(regex);
+
+  return (
+    <Text numberOfLines={2} style={[styles.hitSnippet, { color: baseColor }]}>
+      {parts.map((part, idx) => {
+        const isMatch = tokens.some((t) => part.toLowerCase() === t.toLowerCase());
+        return (
+          <Text
+            key={idx}
+            style={isMatch ? { color: matchColor, fontWeight: '600' } : undefined}
+          >
+            {part}
+          </Text>
+        );
+      })}
+    </Text>
+  );
+}
+
 export function SidebarPanel({ embedded = false }: { embedded?: boolean }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -64,8 +115,25 @@ export function SidebarPanel({ embedded = false }: { embedded?: boolean }) {
   const connectionStatus = useAppStore((s) => s.connectionStatus);
   const activeBridge = useAppStore((s) => s.activeBridge);
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [searchHits, setSearchHits] = useState<ConversationSearchHit[]>([]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchHits([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSearchHits(searchConversations(trimmed, 30));
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [searchQuery, conversations]);
+
   const sections = useMemo(() => groupByDate(conversations), [conversations]);
   const isOnline = connectionStatus === 'connected' && activeBridge !== null;
+  const isSearching = searchQuery.trim().length > 0;
 
   const confirmDelete = (conv: ConversationRecord) => {
     Alert.alert('删除对话', `确定删除「${conv.title}」？`, [
@@ -101,12 +169,96 @@ export function SidebarPanel({ embedded = false }: { embedded?: boolean }) {
         </Pressable>
       </View>
 
+      {/* Restrained single-line offline FTS5 search bar */}
+      <View style={styles.searchWrap}>
+        <View
+          style={[
+            styles.searchBox,
+            {
+              backgroundColor: colors.bg.surface,
+              borderColor: searchFocused ? colors.border.strong : colors.border.hairline,
+            },
+          ]}
+        >
+          <Search size={14} strokeWidth={1.75} color={colors.text.muted} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            placeholder="搜索历史对话"
+            placeholderTextColor={colors.text.muted}
+            selectionColor={colors.text.primary}
+            cursorColor={colors.text.primary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: colors.text.primary }]}
+          />
+          {searchQuery.length > 0 ? (
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              hitSlop={8}
+              accessibilityLabel="清空搜索"
+              style={({ pressed }) => [pressed && { opacity: 0.55 }]}
+            >
+              <X size={14} strokeWidth={1.85} color={colors.text.muted} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
       <ScrollView
         style={styles.historyScroll}
         contentContainerStyle={styles.historyContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        {sections.length === 0 ? (
+        {isSearching ? (
+          searchHits.length === 0 ? (
+            <Text style={[styles.emptyHistory, { color: colors.text.muted }]}>
+              未找到匹配的历史记录
+            </Text>
+          ) : (
+            <View style={styles.section}>
+              <Text style={[styles.sectionLabel, { color: colors.text.muted }]}>
+                匹配结果（{searchHits.length}）
+              </Text>
+              {searchHits.map((hit) => {
+                const isActive = hit.conversationId === activeConversationId;
+                return (
+                  <Pressable
+                    key={`${hit.conversationId}:${hit.matchedMessageId ?? 'title'}`}
+                    onPress={() => {
+                      setSearchQuery('');
+                      selectConversation(hit.conversationId, hit.matchedMessageId);
+                    }}
+                    style={({ pressed }) => [
+                      styles.hitRow,
+                      isActive && { backgroundColor: colors.bg.surfaceElevated },
+                      pressed && { opacity: 0.7 },
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.convTitle, { color: colors.text.primary }]}
+                    >
+                      {hit.title}
+                    </Text>
+                    {hit.matchSource === 'message' ? (
+                      <HighlightedSnippet
+                        text={hit.snippet}
+                        query={searchQuery}
+                        baseColor={colors.text.muted}
+                        matchColor={colors.text.primary}
+                      />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )
+        ) : sections.length === 0 ? (
           <Text style={[styles.emptyHistory, { color: colors.text.muted }]}>
             暂无对话记录
           </Text>
@@ -284,6 +436,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: -0.2,
   },
+  searchWrap: {
+    paddingHorizontal: 14,
+    paddingBottom: 6,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 7,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: FONTS.sans,
+    fontSize: 13.5,
+    paddingVertical: 0,
+  },
   historyScroll: {
     flex: 1,
   },
@@ -298,7 +469,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   section: {
-    marginTop: 14,
+    marginTop: 10,
     gap: 2,
   },
   sectionLabel: {
@@ -313,9 +484,20 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: 9,
   },
+  hitRow: {
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 9,
+    gap: 3,
+  },
   convTitle: {
     fontFamily: FONTS.sans,
     fontSize: 14.5,
+  },
+  hitSnippet: {
+    fontFamily: FONTS.sans,
+    fontSize: 12,
+    lineHeight: 16.5,
   },
   footer: {
     borderTopWidth: StyleSheet.hairlineWidth,

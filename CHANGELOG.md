@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+### Added
+- **Remote QR Code Pairing (Terminal + Local GUI)**:
+  - Added compact half-height Unicode/ANSI QR rendering (`packages/bridge/src/pairing/qr.ts`) to `ollalink-bridge pair --remote`.
+  - Added loopback-only (`127.0.0.1` / `::1`) local GUI pairing page at `http://127.0.0.1:11435/pair` (`ollalink-bridge pair --web`) displaying crisp SVG QR codes, 180s countdown, and live 6-digit confirmation codes without stopping background Bridge services.
+  - Integrated `expo-camera` minimalist monochrome QR viewfinder (`QrScannerOverlay`) into `DiscoverySheet`, automatically parsing `ollalink://pair?...` and advancing directly to 6-digit E2EE confirmation.
+- **Offline Full-Text Conversation Search (SQLite FTS5)**:
+  - Added `messages_fts` (`FTS5 trigram`) indexing for conversation titles and message bodies with one-time backfill and `< 1ms` hybrid short-CJK `LIKE` fallback.
+  - Added restrained monochrome search input in `SideDrawer` with keyword-highlighted excerpts and scroll-to-message navigation in `MessageList`.
+- **System Prompt & Inference Parameters (`temperature` / `top_p`)**:
+  - Extended `@ollalink/protocol` (`ChatOptions.topP`), `@ollalink/bridge` (`LocalOllamaClient`), and `OnDeviceProvider` (`llama.rn`) so System Prompt, `temperature`, and `top_p` apply uniformly on both On-Device and Remote Host inference.
+  - Added global defaults in `SettingsModal` and lightweight per-conversation overrides via `TopBar` → `ConversationParamsSheet`.
+- **On-Device Multimodal Vision (`mmproj`)**:
+  - Extended OCI v2 manifest parsing and `OciModelDownloader` to detect, download (with LAN `/blobs/:ticket` acceleration), and SHA-256 verify `application/vnd.ollama.image.projector` layers alongside main GGUF weights, plus manual Hugging Face companion `mmproj` attachment.
+  - Wired `llama.rn@0.13.0` native `initMultimodal()` (`ctx_shift: false`, lazy load, `image_max_tokens: 512`, `image_url` parts) with graceful fallback prompts when a local model lacks `mmproj`.
+- **On-Device RAM & Quantization Fit Recommendations**:
+  - Added `evaluateOnDeviceModelFit()` and `getDeviceOnDeviceSummary()` in `@ollalink/protocol` and live monospace micro-tags (`Recommended` / `Tight RAM` / `Use Remote`) in `ModelPickerSheet` tailored to device RAM (6 GB / 8 GB / 16 GB).
+
+### Fixed
+- Replaced `new URL()` / `URLSearchParams.get()` across `@ollalink/protocol` and `@ollalink/mobile` with zero-dependency React Native Hermes-safe parsers, resolving remote QR pairing and Hugging Face URL parsing failures on iOS/Android.
+- Added `AppState`-aware background pause/resume for LAN model downloads, immediate `.part` cleanup on unrecoverable failure, and startup orphan `.part` sweeping.
+- Enabled tap-anywhere-on-blank-canvas and `on-drag` keyboard dismissal in `MessageList` and `TopBar`.
+- Improved Relay WebSocket premature close error reporting and added actionable `*.workers.dev` cellular timeout guidance.
+
 ## [1.0.0] - 2026-12-29
 
 ### Added

@@ -1,6 +1,6 @@
 {
   "name": "@ollalink/mobile",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -14,6 +14,7 @@
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@ollalink/protocol": "workspace:*",
     "expo": "~52.0.32",
+    "expo-camera": "~16.0.18",
     "expo-clipboard": "~7.0.1",
     "expo-crypto": "~14.0.2",
     "expo-dev-client": "~5.0.12",

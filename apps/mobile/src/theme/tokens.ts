@@ -117,6 +117,8 @@ export const RADII = {
 } as const;
 
 export const CONTEXT_LENGTH_STEPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144] as const;
+export const TEMPERATURE_STEPS = [0, 0.3, 0.7, 1.0, 1.3, 1.5] as const;
+export const TOP_P_STEPS = [0.5, 0.7, 0.85, 0.9, 0.95, 1.0] as const;
 
 export function formatContextLabel(numCtx: number): string {
   return `${Math.round(numCtx / 1024)}k`;

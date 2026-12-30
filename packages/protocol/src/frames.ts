@@ -25,6 +25,7 @@ export const ChatOptionsSchema = z
   .object({
     numCtx: z.number().int().min(1024).max(262144).optional(),
     temperature: z.number().min(0).max(2).optional(),
+    topP: z.number().min(0).max(1).optional(),
   })
   .optional();
 

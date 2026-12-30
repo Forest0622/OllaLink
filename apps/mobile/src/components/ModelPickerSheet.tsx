@@ -14,17 +14,25 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Device from 'expo-device';
 import {
   AlertTriangle,
   Check,
   Download,
+  Eye,
   Pause,
   Play,
   RefreshCw,
   Trash2,
   X,
 } from 'lucide-react-native';
-import type { ProviderKind } from '@ollalink/protocol';
+import {
+  evaluateOnDeviceModelFit,
+  getDeviceOnDeviceSummary,
+  type OnDeviceFitBadge,
+  type OnDeviceFitTier,
+  type ProviderKind,
+} from '@ollalink/protocol';
 import { formatDownloadSpeed, formatEtaSeconds } from '../registry/oci-client';
 import { useAppStore } from '../state/useAppStore';
 import { formatHostPlatformLabel, formatRemoteSegmentLabel } from '../theme/host';
@@ -33,16 +41,45 @@ import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII, formatBytes } from '../theme/tokens';
 
 const QUICK_ON_DEVICE_MODELS = [
-  { id: 'qwen2.5:0.5b', hint: '~398 MB · 极速轻量' },
-  { id: 'llama3.2:1b', hint: '~1.3 GB · 通用轻快' },
-  { id: 'deepseek-r1:1.5b', hint: '~1.1 GB · 推理思考' },
-  { id: 'qwen3:1.7b', hint: '~1.4 GB · 中文推理' },
-  { id: 'qwen2.5:3b', hint: '~1.9 GB · 均衡日常' },
-  { id: 'qwen3.5:4b', hint: '~2.7 GB · 旗舰端侧' },
-  { id: 'qwen2.5:7b', hint: '~4.7 GB · 大体积（高内存）' },
-  { id: 'llama3.1:8b', hint: '~4.9 GB · 大体积（高内存）' },
-  { id: 'qwen2.5:14b', hint: '~9.0 GB · 建议走远程主机' },
+  { id: 'qwen2.5:0.5b', approxBytes: 398_000_000, sizeLabel: '~398 MB' },
+  { id: 'llama3.2:1b', approxBytes: 1_320_000_000, sizeLabel: '~1.3 GB' },
+  { id: 'deepseek-r1:1.5b', approxBytes: 1_120_000_000, sizeLabel: '~1.1 GB' },
+  { id: 'qwen3:1.7b', approxBytes: 1_400_000_000, sizeLabel: '~1.4 GB' },
+  { id: 'moondream:latest', approxBytes: 1_740_000_000, sizeLabel: '~1.7 GB', vision: true },
+  { id: 'qwen2.5:3b', approxBytes: 1_930_000_000, sizeLabel: '~1.9 GB' },
+  { id: 'qwen3.5:4b', approxBytes: 2_700_000_000, sizeLabel: '~2.7 GB' },
+  { id: 'qwen2.5:7b', approxBytes: 4_700_000_000, sizeLabel: '~4.7 GB' },
+  { id: 'llama3.1:8b', approxBytes: 4_920_000_000, sizeLabel: '~4.9 GB' },
+  { id: 'qwen2.5:14b', approxBytes: 9_000_000_000, sizeLabel: '~9.0 GB' },
 ] as const;
+
+function FitBadge({
+  tier,
+  badge,
+  borderColor,
+  strongBorderColor,
+  primaryColor,
+  secondaryColor,
+  mutedColor,
+}: {
+  tier: OnDeviceFitTier;
+  badge: OnDeviceFitBadge;
+  borderColor: string;
+  strongBorderColor: string;
+  primaryColor: string;
+  secondaryColor: string;
+  mutedColor: string;
+}) {
+  const textColor =
+    tier === 'recommended' ? primaryColor : tier === 'tight' ? secondaryColor : mutedColor;
+  const strokeColor = tier === 'recommended' ? strongBorderColor : borderColor;
+
+  return (
+    <View style={[styles.fitPill, { borderColor: strokeColor }]}>
+      <Text style={[styles.fitPillText, { color: textColor }]}>{badge}</Text>
+    </View>
+  );
+}
 
 export function ModelPickerSheet() {
   const { colors } = useTheme();
@@ -54,6 +91,7 @@ export function ModelPickerSheet() {
 
   const activeProvider = useAppStore((s) => s.activeProvider);
   const activeModel = useAppStore((s) => s.activeModel);
+  const numCtx = useAppStore((s) => s.numCtx);
   const remoteModels = useAppStore((s) => s.remoteModels);
   const localModels = useAppStore((s) => s.localModels);
   const loadedLocalModelId = useAppStore((s) => s.loadedLocalModelId);
@@ -61,6 +99,8 @@ export function ModelPickerSheet() {
   const pendingPullPreflight = useAppStore((s) => s.pendingPullPreflight);
   const pullError = useAppStore((s) => s.pullError);
   const isResolvingPull = useAppStore((s) => s.isResolvingPull);
+  const mmprojAttachTask = useAppStore((s) => s.mmprojAttachTask);
+  const mmprojAttachError = useAppStore((s) => s.mmprojAttachError);
   const modelsLoading = useAppStore((s) => s.modelsLoading);
   const modelsError = useAppStore((s) => s.modelsError);
   const connectionStatus = useAppStore((s) => s.connectionStatus);
@@ -80,15 +120,36 @@ export function ModelPickerSheet() {
   const resumePullLocalModel = useAppStore((s) => s.resumePullLocalModel);
   const cancelPullLocalModel = useAppStore((s) => s.cancelPullLocalModel);
   const deleteLocalModelById = useAppStore((s) => s.deleteLocalModelById);
+  const attachLocalModelMmproj = useAppStore((s) => s.attachLocalModelMmproj);
   const selectModel = useAppStore((s) => s.selectModel);
 
   const [tab, setTab] = useState<ProviderKind>(activeProvider);
   const [query, setQuery] = useState('');
+  const [mmprojTargetId, setMmprojTargetId] = useState<string | null>(null);
+  const [mmprojUrlDraft, setMmprojUrlDraft] = useState('');
   const anim = useRef(new Animated.Value(0)).current;
+
+  const totalDeviceMemoryBytes = Device.totalMemory ?? null;
+  const deviceRamSummary = useMemo(
+    () => getDeviceOnDeviceSummary(totalDeviceMemoryBytes),
+    [totalDeviceMemoryBytes],
+  );
+  const liveInputFit = useMemo(() => {
+    if (tab !== 'on-device') return null;
+    const trimmed = query.trim();
+    if (!trimmed) return null;
+    return evaluateOnDeviceModelFit({
+      modelInput: trimmed,
+      totalDeviceMemoryBytes,
+      numCtx: Math.min(numCtx, 4096),
+    });
+  }, [tab, query, totalDeviceMemoryBytes, numCtx]);
 
   useEffect(() => {
     if (isOpen) {
       setTab(activeProvider);
+      setMmprojTargetId(null);
+      setMmprojUrlDraft('');
       anim.setValue(0);
       Animated.timing(anim, {
         toValue: 1,
@@ -336,6 +397,37 @@ export function ModelPickerSheet() {
             ) : null}
           </View>
 
+          {/* Real-time on-device RAM & quantization recommendation strip */}
+          {tab === 'on-device' && (deviceRamSummary || liveInputFit) ? (
+            <View style={[styles.ramStrip, { borderBottomColor: colors.border.hairline }]}>
+              {liveInputFit ? (
+                <View style={styles.liveFitRow}>
+                  <FitBadge
+                    tier={liveInputFit.tier}
+                    badge={liveInputFit.badge}
+                    borderColor={colors.border.hairline}
+                    strongBorderColor={colors.border.strong}
+                    primaryColor={colors.text.primary}
+                    secondaryColor={colors.text.secondary}
+                    mutedColor={colors.text.muted}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.liveFitText, { color: colors.text.secondary }]}
+                  >
+                    预估 {formatBytes(liveInputFit.estimatedSizeBytes)}
+                    {liveInputFit.parsedQuantization ? ` (${liveInputFit.parsedQuantization})` : ''} ·{' '}
+                    {liveInputFit.hint}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={[styles.ramSummaryText, { color: colors.text.muted }]}>
+                  {deviceRamSummary}
+                </Text>
+              )}
+            </View>
+          ) : null}
+
           <ScrollView
             style={styles.list}
             contentContainerStyle={styles.listContent}
@@ -361,7 +453,12 @@ export function ModelPickerSheet() {
                       </Text>
                     </View>
                     <Text style={[styles.preflightDesc, { color: colors.text.secondary }]}>
-                      模型体积 {formatBytes(pendingPullPreflight.sizeBytes)}，预估峰值内存约{' '}
+                      模型体积{' '}
+                      {formatBytes(
+                        pendingPullPreflight.sizeBytes + pendingPullPreflight.projectorSizeBytes,
+                      )}
+                      {pendingPullPreflight.projectorSizeBytes > 0 ? '（含视觉 mmproj）' : ''}
+                      ，预估峰值内存约{' '}
                       {formatBytes(pendingPullPreflight.memory.estimatedPeakBytes)}
                       {pendingPullPreflight.memory.totalDeviceMemoryBytes
                         ? `（设备总内存 ${formatBytes(pendingPullPreflight.memory.totalDeviceMemoryBytes)}）`
@@ -516,49 +613,168 @@ export function ModelPickerSheet() {
                       const isActive =
                         activeProvider === 'on-device' && activeModel === model.modelId;
                       const isLoaded = loadedLocalModelId === model.modelId;
+                      const totalModelBytes = model.sizeBytes + (model.mmprojSizeBytes ?? 0);
+                      const isEditingMmproj = mmprojTargetId === model.modelId;
+                      const isAttachingThis = mmprojAttachTask?.modelId === model.modelId;
                       return (
-                        <Pressable
-                          key={model.modelId}
-                          onPress={() => selectModel('on-device', model.modelId)}
-                          onLongPress={() => confirmDeleteLocal(model.modelId, model.sizeBytes)}
-                          style={({ pressed }) => [
-                            styles.modelRow,
-                            isActive && { backgroundColor: colors.bg.surfaceElevated },
-                            pressed && { opacity: 0.7 },
-                          ]}
-                        >
-                          <View style={styles.modelLeft}>
-                            <Text
-                              numberOfLines={1}
-                              style={[styles.modelName, { color: colors.text.primary }]}
-                            >
-                              {model.modelId}
-                            </Text>
-                            {isLoaded && (
-                              <Text style={[styles.ramTag, { color: colors.text.muted }]}>
-                                内存中
-                              </Text>
-                            )}
-                          </View>
-
-                          <View style={styles.modelRight}>
-                            <Text style={[styles.modelSize, { color: colors.text.secondary }]}>
-                              {formatBytes(model.sizeBytes)}
-                            </Text>
-                            {isActive ? (
-                              <Check size={15} strokeWidth={2} color={colors.text.primary} />
-                            ) : (
-                              <Pressable
-                                onPress={() => confirmDeleteLocal(model.modelId, model.sizeBytes)}
-                                hitSlop={8}
-                                accessibilityLabel="删除本地模型"
-                                style={({ pressed }) => [pressed && { opacity: 0.5 }]}
+                        <View key={model.modelId}>
+                          <Pressable
+                            onPress={() => selectModel('on-device', model.modelId)}
+                            onLongPress={() => confirmDeleteLocal(model.modelId, totalModelBytes)}
+                            style={({ pressed }) => [
+                              styles.modelRow,
+                              isActive && { backgroundColor: colors.bg.surfaceElevated },
+                              pressed && { opacity: 0.7 },
+                            ]}
+                          >
+                            <View style={styles.modelLeft}>
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.modelName, { color: colors.text.primary }]}
                               >
-                                <Trash2 size={13.5} strokeWidth={1.75} color={colors.text.muted} />
-                              </Pressable>
-                            )}
-                          </View>
-                        </Pressable>
+                                {model.modelId}
+                              </Text>
+                              {model.mmprojPath ? (
+                                <View
+                                  style={[
+                                    styles.fitPill,
+                                    { borderColor: colors.border.strong },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.fitPillText,
+                                      { color: colors.text.primary },
+                                    ]}
+                                  >
+                                    Vision
+                                  </Text>
+                                </View>
+                              ) : null}
+                              {isLoaded && (
+                                <Text style={[styles.ramTag, { color: colors.text.muted }]}>
+                                  内存中
+                                </Text>
+                              )}
+                            </View>
+
+                            <View style={styles.modelRight}>
+                              <Text style={[styles.modelSize, { color: colors.text.secondary }]}>
+                                {formatBytes(totalModelBytes)}
+                              </Text>
+                              {!model.mmprojPath && (
+                                <Pressable
+                                  onPress={() => {
+                                    setMmprojTargetId(isEditingMmproj ? null : model.modelId);
+                                    setMmprojUrlDraft('');
+                                  }}
+                                  hitSlop={8}
+                                  accessibilityLabel="挂载视觉 mmproj"
+                                  style={({ pressed }) => [pressed && { opacity: 0.5 }]}
+                                >
+                                  <Eye
+                                    size={13.5}
+                                    strokeWidth={1.75}
+                                    color={isEditingMmproj ? colors.text.primary : colors.text.muted}
+                                  />
+                                </Pressable>
+                              )}
+                              {isActive ? (
+                                <Check size={15} strokeWidth={2} color={colors.text.primary} />
+                              ) : (
+                                <Pressable
+                                  onPress={() => confirmDeleteLocal(model.modelId, totalModelBytes)}
+                                  hitSlop={8}
+                                  accessibilityLabel="删除本地模型"
+                                  style={({ pressed }) => [pressed && { opacity: 0.5 }]}
+                                >
+                                  <Trash2 size={13.5} strokeWidth={1.75} color={colors.text.muted} />
+                                </Pressable>
+                              )}
+                            </View>
+                          </Pressable>
+
+                          {isEditingMmproj ? (
+                            <View
+                              style={[
+                                styles.mmprojBox,
+                                {
+                                  backgroundColor: colors.bg.canvas,
+                                  borderColor: colors.border.hairline,
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.mmprojHint, { color: colors.text.secondary }]}>
+                                为该模型挂载配套 Hugging Face 视觉投影权重（mmproj-*.gguf），即可离线识图：
+                              </Text>
+                              <View style={styles.mmprojInputRow}>
+                                <TextInput
+                                  value={mmprojUrlDraft}
+                                  onChangeText={setMmprojUrlDraft}
+                                  placeholder="https://huggingface.co/.../mmproj-model-f16.gguf"
+                                  placeholderTextColor={colors.text.muted}
+                                  selectionColor={colors.text.primary}
+                                  cursorColor={colors.text.primary}
+                                  autoCapitalize="none"
+                                  autoCorrect={false}
+                                  style={[
+                                    styles.mmprojInput,
+                                    {
+                                      color: colors.text.primary,
+                                      borderColor: colors.border.hairline,
+                                    },
+                                  ]}
+                                />
+                                <Pressable
+                                  disabled={!mmprojUrlDraft.trim() || Boolean(mmprojAttachTask)}
+                                  onPress={() => {
+                                    void attachLocalModelMmproj(
+                                      model.modelId,
+                                      mmprojUrlDraft.trim(),
+                                    ).then((ok) => {
+                                      if (ok) {
+                                        setMmprojTargetId(null);
+                                        setMmprojUrlDraft('');
+                                      }
+                                    });
+                                  }}
+                                  style={[
+                                    styles.pullBtn,
+                                    {
+                                      backgroundColor:
+                                        !mmprojUrlDraft.trim() || Boolean(mmprojAttachTask)
+                                          ? colors.action.disabledBg
+                                          : colors.action.primaryBg,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.pullBtnText,
+                                      {
+                                        color:
+                                          !mmprojUrlDraft.trim() || Boolean(mmprojAttachTask)
+                                            ? colors.action.disabledFg
+                                            : colors.action.primaryFg,
+                                      },
+                                    ]}
+                                  >
+                                    {isAttachingThis
+                                      ? `${Math.round((mmprojAttachTask?.ratio ?? 0) * 100)}%`
+                                      : '挂载'}
+                                  </Text>
+                                </Pressable>
+                              </View>
+                              {mmprojAttachError ? (
+                                <Text
+                                  style={[styles.mmprojErr, { color: colors.status.dangerText }]}
+                                >
+                                  {mmprojAttachError}
+                                </Text>
+                              ) : null}
+                            </View>
+                          ) : null}
+                        </View>
                       );
                     })}
                   </View>
@@ -574,6 +790,13 @@ export function ModelPickerSheet() {
                     </Text>
                     {availableSuggestions.map((item) => {
                       const busy = isResolvingPull || activePull !== null;
+                      const fit = evaluateOnDeviceModelFit({
+                        modelInput: item.id,
+                        sizeBytes: item.approxBytes,
+                        totalDeviceMemoryBytes,
+                        numCtx: Math.min(numCtx, 4096),
+                      });
+                      const isVisionItem = 'vision' in item && item.vision;
                       return (
                         <Pressable
                           key={item.id}
@@ -592,11 +815,29 @@ export function ModelPickerSheet() {
                             >
                               {item.id}
                             </Text>
+                            {isVisionItem ? (
+                              <View style={[styles.fitPill, { borderColor: colors.border.strong }]}>
+                                <Text style={[styles.fitPillText, { color: colors.text.primary }]}>
+                                  Vision
+                                </Text>
+                              </View>
+                            ) : null}
                           </View>
                           <View style={styles.modelRight}>
-                            <Text style={[styles.suggestionHint, { color: colors.text.muted }]}>
-                              {item.hint}
+                            <Text style={[styles.modelSize, { color: colors.text.muted }]}>
+                              {item.sizeLabel}
                             </Text>
+                            {fit ? (
+                              <FitBadge
+                                tier={fit.tier}
+                                badge={fit.badge}
+                                borderColor={colors.border.hairline}
+                                strongBorderColor={colors.border.strong}
+                                primaryColor={colors.text.primary}
+                                secondaryColor={colors.text.secondary}
+                                mutedColor={colors.text.muted}
+                              />
+                            ) : null}
                             <Download size={14} strokeWidth={1.75} color={colors.text.secondary} />
                           </View>
                         </Pressable>
@@ -857,6 +1098,69 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.sans,
     fontSize: 14,
     paddingVertical: 4,
+  },
+  ramStrip: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  ramSummaryText: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
+  },
+  liveFitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  liveFitText: {
+    fontFamily: FONTS.sans,
+    fontSize: 11.5,
+    flex: 1,
+  },
+  fitPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  fitPillText: {
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    letterSpacing: -0.2,
+    fontVariant: ['tabular-nums'],
+  },
+  mmprojBox: {
+    marginHorizontal: 8,
+    marginBottom: 6,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 8,
+  },
+  mmprojHint: {
+    fontFamily: FONTS.sans,
+    fontSize: 11.5,
+    lineHeight: 16.5,
+  },
+  mmprojInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  mmprojInput: {
+    flex: 1,
+    fontFamily: FONTS.mono,
+    fontSize: 11.5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  mmprojErr: {
+    fontFamily: FONTS.sans,
+    fontSize: 11.5,
   },
   remoteSearchActions: {
     flexDirection: 'row',

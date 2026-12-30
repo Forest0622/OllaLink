@@ -103,20 +103,25 @@ function normalizeRelayUrl(raw: string): string {
   return `wss://${trimmed}`;
 }
 
+function extractOriginParts(rawUrl: string): { scheme: string; hostPort: string } {
+  const normalized = normalizeRelayUrl(rawUrl);
+  const m = normalized.match(/^(wss?|https?):\/\/([^/?#]+)/i);
+  if (!m || !m[1] || !m[2]) {
+    throw new Error('中继服务器地址格式无效，请检查 wss:// 地址');
+  }
+  return { scheme: m[1].toLowerCase(), hostPort: m[2] };
+}
+
 function toRelayHttpOrigin(relayUrl: string): string {
-  const normalized = normalizeRelayUrl(relayUrl);
-  const parsed = new URL(normalized);
-  if (parsed.protocol === 'wss:') parsed.protocol = 'https:';
-  else if (parsed.protocol === 'ws:') parsed.protocol = 'http:';
-  return parsed.origin;
+  const { scheme, hostPort } = extractOriginParts(relayUrl);
+  const httpScheme = scheme === 'ws' || scheme === 'http' ? 'http' : 'https';
+  return `${httpScheme}://${hostPort}`;
 }
 
 function toRelayWsOrigin(relayUrl: string): string {
-  const normalized = normalizeRelayUrl(relayUrl);
-  const parsed = new URL(normalized);
-  if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
-  else if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
-  return parsed.origin;
+  const { scheme, hostPort } = extractOriginParts(relayUrl);
+  const wsScheme = scheme === 'http' || scheme === 'ws' ? 'ws' : 'wss';
+  return `${wsScheme}://${hostPort}`;
 }
 
 class AsyncChunkQueue {
@@ -296,7 +301,10 @@ export class BridgeClient {
           socket.onclose = null;
           socket.onerror = null;
           socket.close();
-          reject(new Error(`连接 ${label} 超时`));
+          const workersHint = wsUrl.includes('.workers.dev')
+            ? '（*.workers.dev 在国内蜂窝网可能受限，建议在 Cloudflare Workers 绑定自定义域名或检查网络）'
+            : '';
+          reject(new Error(`连接 ${label} 超时${workersHint}`));
         }
       }, timeoutMs);
 
@@ -309,11 +317,15 @@ export class BridgeClient {
         }
       };
 
-      socket.onerror = () => {
+      socket.onerror = (ev) => {
         if (!settled) {
           settled = true;
           clearTimeout(timeout);
-          reject(new Error(`无法连接至 ${label}`));
+          const rawMsg =
+            typeof (ev as { message?: unknown })?.message === 'string'
+              ? (ev as { message: string }).message.trim()
+              : '';
+          reject(new Error(rawMsg ? `无法连接至 ${label}（${rawMsg}）` : `无法连接至 ${label}`));
         }
       };
 
@@ -338,7 +350,23 @@ export class BridgeClient {
         this.handleIncomingFrame(frame);
       };
 
-      socket.onclose = () => {
+      socket.onclose = (ev) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          const code = (ev as { code?: number })?.code;
+          const reason = (ev as { reason?: string })?.reason;
+          if (code === 4404 || reason === 'bridge_offline') {
+            reject(new Error('远程主机当前未在线，请确认电脑端 OllaLink Bridge 已启动并连上中继。'));
+          } else {
+            reject(
+              new Error(
+                reason ? `连接 ${label} 被关闭（${reason}）` : `连接 ${label} 已断开`,
+              ),
+            );
+          }
+          return;
+        }
         this.clearTimers();
         this.e2ee = null;
         this.rejectAllPending(new Error('与远程主机的连接已关闭'));
@@ -488,12 +516,18 @@ export class BridgeClient {
     this.setStatus('connecting', null);
 
     const httpOrigin = toRelayHttpOrigin(effectiveRelayUrl);
-    const res = await fetch(`${httpOrigin}/pair/resolve/${encodeURIComponent(parsed.code)}`);
+    let res: Response;
+    try {
+      res = await fetch(`${httpOrigin}/pair/resolve/${encodeURIComponent(parsed.code)}`);
+    } catch {
+      this.setStatus('disconnected', null);
+      throw new Error('无法连接远程加密中继服务器，请检查网络连接或中继域名可达性。');
+    }
     if (!res.ok) {
       this.setStatus('disconnected', null);
       throw new Error(
         res.status === 404
-          ? '远程配对短码无效或已过期，请在主机端重新运行 pair --remote。'
+          ? '远程配对短码无效或已过期，请在主机端刷新二维码后重试。'
           : `无法解析远程配对短码（HTTP ${res.status}）`,
       );
     }
@@ -508,7 +542,7 @@ export class BridgeClient {
     await this.openSocketUrl(
       `${wsOrigin}/ws/${encodeURIComponent(roomId)}?role=mobile`,
       '远程加密中继',
-      8000,
+      12_000,
     );
 
     const placeholderMac: DiscoveredMac = {

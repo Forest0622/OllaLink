@@ -10,6 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ChatComposer } from './components/ChatComposer';
+import { ConversationParamsSheet } from './components/ConversationParamsSheet';
 import { DiscoverySheet } from './components/DiscoverySheet';
 import { MessageList } from './components/MessageList';
 import { ModelPickerSheet } from './components/ModelPickerSheet';
@@ -90,6 +91,7 @@ function ChatShell() {
       {!layout.isWideSplit && <SideDrawer />}
       <ModelPickerSheet />
       <DiscoverySheet />
+      <ConversationParamsSheet />
       <SettingsModal />
     </View>
   );

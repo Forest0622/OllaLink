@@ -104,10 +104,10 @@ flowchart LR
 | **D-5** | **单机内存与模型量化智能推荐** | 在模型拉取输入框根据本机 RAM（如 6GB / 8GB / 16GB iPad）自动标注 `Recommended` / `Tight RAM` / `Use Remote` 极简等宽微标签。 |
 
 ### 3.3 验收标准（Exit Criteria）
-- [ ] 关闭 Wi-Fi（纯 5G 网络），在手机端扫描 Mac/PC 终端二维码，30 秒内完成异地首次 E2EE 配对。
-- [ ] 本地存在 50+ 条历史对话时，侧边栏搜索响应时间 `< 50ms`，点击搜索结果精准打开对应会话。
-- [ ] System Prompt 与温度参数同时在 `OnDeviceProvider` 与 `RemoteMacProvider` 生效。
-- [ ] 全新 UI 元素 100% 通过 `DESIGN_SYSTEM.md` 红线走查（零渐变、零阴影、黑白灰双主题及 iPad 宽屏正常）。
+- [x] 关闭 Wi-Fi（纯 5G 网络），在手机端扫描 Mac/PC 终端或本机图形化配对页（`http://127.0.0.1:11435/pair`）二维码，30 秒内完成异地首次 E2EE 配对（真机实测通过，同时支持 `ollalink-bridge pair --web` 免停后台服务唤起 SVG 二维码页与实时 6 位确认码）。
+- [x] 本地存在 50+ 条历史对话时，侧边栏搜索响应时间 `< 50ms`（实测 60 对话 / 360 消息 FTS5 `0.11–0.23 ms`），点击搜索结果精准打开对应会话并定位消息。
+- [x] System Prompt 与温度、`top_p` 参数同时在 `OnDeviceProvider` 与 `RemoteMacProvider` 生效（全局默认 + 顶栏单次对话轻量覆盖）。
+- [x] 全新 UI 元素 100% 通过 `DESIGN_SYSTEM.md` 红线走查（零渐变、零阴影、黑白灰双主题、iPad 宽屏、点击空白收起键盘及切后台断点续传/残余 `.part` 自动清理正常）。
 
 ---
 

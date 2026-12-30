@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
+  Keyboard,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -25,6 +26,8 @@ export function MessageList() {
   const { colors } = useTheme();
   const layout = useResponsiveLayout();
   const messages = useAppStore((s) => s.messages);
+  const scrollToMessageId = useAppStore((s) => s.scrollToMessageId);
+  const clearScrollToMessageId = useAppStore((s) => s.clearScrollToMessageId);
   const isStreaming = useAppStore((s) => s.isStreaming);
   const activeProvider = useAppStore((s) => s.activeProvider);
   const activeModel = useAppStore((s) => s.activeModel);
@@ -51,6 +54,23 @@ export function MessageList() {
       return;
     }
 
+    if (scrollToMessageId) {
+      const targetIdx = messages.findIndex((m) => m.id === scrollToMessageId);
+      if (targetIdx !== -1) {
+        autoFollowRef.current = false;
+        const timer = setTimeout(() => {
+          listRef.current?.scrollToIndex({
+            index: targetIdx,
+            animated: true,
+            viewPosition: 0.25,
+          });
+          clearScrollToMessageId();
+        }, 80);
+        return () => clearTimeout(timer);
+      }
+      clearScrollToMessageId();
+    }
+
     if (messages.length !== prevCount) {
       autoFollowRef.current = true;
       setShowScrollToBottom(false);
@@ -58,7 +78,7 @@ export function MessageList() {
         listRef.current?.scrollToEnd({ animated: prevCount > 0 });
       });
     }
-  }, [messages.length]);
+  }, [messages, scrollToMessageId, clearScrollToMessageId]);
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -111,10 +131,11 @@ export function MessageList() {
     const isConnected = connectionStatus === 'connected';
 
     return (
-      <View style={styles.emptyContainer}>
+      <Pressable onPress={Keyboard.dismiss} style={styles.emptyContainer}>
         <OllaLinkLogo size={42} color={colors.text.primary} />
         <Pressable
           onPress={() => {
+            Keyboard.dismiss();
             if (!activeModel) {
               if (!isConnected && activeProvider === 'remote-mac') {
                 setDiscoveryOpen(true);
@@ -143,7 +164,7 @@ export function MessageList() {
             </Text>
           )}
         </Pressable>
-      </View>
+      </Pressable>
     );
   }
 
@@ -153,7 +174,7 @@ export function MessageList() {
         ref={listRef}
         data={messages}
         keyExtractor={(item) => item.id}
-        keyboardDismissMode="interactive"
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.listContent,
@@ -164,15 +185,30 @@ export function MessageList() {
             paddingHorizontal: 24,
           },
         ]}
+        ListFooterComponent={
+          <Pressable onPress={Keyboard.dismiss} style={styles.listFooterSpacer} />
+        }
+        ListFooterComponentStyle={styles.listFooterFlex}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
         onScroll={handleScroll}
         onScrollBeginDrag={handleScrollBeginDrag}
         onContentSizeChange={handleContentSizeChange}
+        onScrollToIndexFailed={(info) => {
+          const offset = Math.max(0, info.averageItemLength * info.index);
+          listRef.current?.scrollToOffset({ offset, animated: false });
+          setTimeout(() => {
+            listRef.current?.scrollToIndex({
+              index: info.index,
+              animated: true,
+              viewPosition: 0.25,
+            });
+          }, 120);
+        }}
         renderItem={({ item, index }) => {
         if (item.role === 'user') {
           return (
-            <View style={styles.userRow}>
+            <Pressable onPress={Keyboard.dismiss} style={styles.userRow}>
               <View
                 style={[
                   styles.userBubble,
@@ -185,7 +221,7 @@ export function MessageList() {
                   {item.content}
                 </Text>
               </View>
-            </View>
+            </Pressable>
           );
         }
 
@@ -200,7 +236,7 @@ export function MessageList() {
         const isCopied = copiedId === item.id;
 
         return (
-          <View style={styles.assistantBlock}>
+          <Pressable onPress={Keyboard.dismiss} style={styles.assistantBlock}>
             {Boolean(item.thinking) && (
               <ThinkingBlock
                 thinking={item.thinking ?? ''}
@@ -277,7 +313,7 @@ export function MessageList() {
                 </View>
               </View>
             )}
-          </View>
+          </Pressable>
         );
       }}
       />
@@ -346,10 +382,18 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   listContent: {
+    flexGrow: 1,
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 24,
     gap: 20,
+  },
+  listFooterFlex: {
+    flexGrow: 1,
+  },
+  listFooterSpacer: {
+    flex: 1,
+    minHeight: 40,
   },
   userRow: {
     alignItems: 'flex-end',

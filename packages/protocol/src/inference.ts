@@ -46,6 +46,7 @@ export interface ModelDescriptor {
 export interface ChatOptions {
   numCtx?: number;
   temperature?: number;
+  topP?: number;
 }
 
 export interface ChatRequest {

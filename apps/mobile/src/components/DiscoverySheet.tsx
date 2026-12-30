@@ -14,13 +14,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { ArrowLeft, Laptop, Monitor, RefreshCw, Server, X } from 'lucide-react-native';
+import { ArrowLeft, Laptop, Monitor, QrCode, RefreshCw, Server, X } from 'lucide-react-native';
 import { DEFAULT_BRIDGE_PORT, type HostPlatform } from '@ollalink/protocol';
 import { useAppStore } from '../state/useAppStore';
 import { formatHostPlatformLabel } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII } from '../theme/tokens';
+import { QrScannerOverlay } from './QrScannerOverlay';
 
 function HostPlatformIcon({
   platform,
@@ -64,6 +65,7 @@ export function DiscoverySheet() {
 
   const [code, setCode] = useState('');
   const [showManualFallback, setShowManualFallback] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [remoteInput, setRemoteInput] = useState('');
   const [manualHost, setManualHost] = useState('');
   const [manualPort, setManualPort] = useState(String(DEFAULT_BRIDGE_PORT));
@@ -92,6 +94,7 @@ export function DiscoverySheet() {
   useEffect(() => {
     if (!isOpen) {
       setShowManualFallback(false);
+      setIsScannerOpen(false);
       setCode('');
     }
   }, [isOpen]);
@@ -121,6 +124,12 @@ export function DiscoverySheet() {
     const trimmed = remoteInput.trim();
     if (!trimmed || isPairingBusy) return;
     void beginRemoteCodePairing(trimmed);
+  };
+
+  const handleQrScanned = (payload: string) => {
+    setIsScannerOpen(false);
+    setRemoteInput(payload);
+    void beginRemoteCodePairing(payload);
   };
 
   const handleManualLanConnect = () => {
@@ -435,14 +444,32 @@ export function DiscoverySheet() {
                   );
                 })}
 
-              {/* Remote short-code / URI pairing & AP-isolated manual LAN fallback */}
+              {/* Remote QR scan, short-code pairing & AP-isolated manual LAN fallback */}
               <View style={[styles.fallbackDivider, { borderTopColor: colors.border.hairline }]}>
+                <Pressable
+                  onPress={() => setIsScannerOpen(true)}
+                  disabled={isPairingBusy}
+                  style={({ pressed }) => [
+                    styles.scanQrBtn,
+                    {
+                      backgroundColor: colors.bg.canvas,
+                      borderColor: colors.border.strong,
+                    },
+                    pressed && { opacity: 0.72 },
+                  ]}
+                >
+                  <QrCode size={16} strokeWidth={1.75} color={colors.text.primary} />
+                  <Text style={[styles.scanQrBtnText, { color: colors.text.primary }]}>
+                    扫描远程配对二维码（5G / 异地免 VPN）
+                  </Text>
+                </Pressable>
+
                 <Pressable
                   onPress={() => setShowManualFallback((prev) => !prev)}
                   style={({ pressed }) => [styles.fallbackTrigger, pressed && { opacity: 0.65 }]}
                 >
                   <Text style={[styles.fallbackText, { color: colors.text.secondary }]}>
-                    远程短码配对 / 手动局域网地址
+                    手动输入远程短码 / 局域网地址
                   </Text>
                 </Pressable>
 
@@ -579,6 +606,12 @@ export function DiscoverySheet() {
           )}
         </Animated.View>
       </KeyboardAvoidingView>
+
+      <QrScannerOverlay
+        visible={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onScanned={handleQrScanned}
+      />
     </View>
   );
 }
@@ -698,6 +731,22 @@ const styles = StyleSheet.create({
     marginTop: 18,
     paddingTop: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  scanQrBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  scanQrBtnText: {
+    fontFamily: FONTS.sans,
+    fontSize: 13.5,
+    fontWeight: '500',
   },
   fallbackTrigger: {
     alignItems: 'center',

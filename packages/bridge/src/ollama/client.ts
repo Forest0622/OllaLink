@@ -306,6 +306,9 @@ export class LocalOllamaClient {
       if (params.options?.temperature !== undefined) {
         ollamaOptions.temperature = params.options.temperature;
       }
+      if (params.options?.topP !== undefined) {
+        ollamaOptions.top_p = params.options.topP;
+      }
 
       const sanitizedMessages = params.messages.map((m) =>
         m.images && m.images.length > 0

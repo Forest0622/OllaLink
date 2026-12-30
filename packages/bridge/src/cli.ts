@@ -1,16 +1,44 @@
 #!/usr/bin/env node
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { generateRemotePairCode } from '@ollalink/protocol';
 import { resolveBridgeConfig } from './config.js';
 import { getLanIpv4Addresses } from './mdns/advertiser.js';
+import { renderTerminalQr } from './pairing/qr.js';
 import { BridgeStore } from './pairing/store.js';
 import { BRIDGE_VERSION, BridgeServer } from './server/ws-server.js';
+
+function openLocalUrlInBrowser(url: string): void {
+  if (process.platform === 'darwin') {
+    execFile('open', [url], () => {});
+  } else if (process.platform === 'win32') {
+    execFile('cmd.exe', ['/c', 'start', '', url], () => {});
+  } else {
+    execFile('xdg-open', [url], () => {});
+  }
+}
+
+async function isLocalBridgeRunning(port: number): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/pair/api/status`, {
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function printHelp(): void {
   console.log(`OllaLink Bridge v${BRIDGE_VERSION}
 
 Usage:
   ollalink-bridge [start] [options]
+  ollalink-bridge pair --web
   ollalink-bridge pair --remote --relay <wss://...>
   ollalink-bridge devices [list | revoke <mobileId>]
 
@@ -19,7 +47,8 @@ Options:
   --name <name>      Host display name (env: OLLALINK_NAME)
   --relay <wss://>   Zero-knowledge Cloudflare Workers Relay URL (env: OLLALINK_RELAY_URL)
   --no-mdns          Disable mDNS LAN advertisement
-  --remote           Generate a temporary remote pairing short code on startup
+  --remote           Generate a temporary remote pairing short code & terminal QR on startup
+  --web              Open the local GUI pairing QR page (http://127.0.0.1:<port>/pair)
   -v, --version      Print bridge version
   -h, --help         Show this help message
 `);
@@ -34,6 +63,7 @@ function parseCliArgs(argv: string[]): {
   relay?: string;
   noMdns: boolean;
   remotePair: boolean;
+  openWebPair: boolean;
   showHelp: boolean;
   showVersion: boolean;
 } {
@@ -43,6 +73,7 @@ function parseCliArgs(argv: string[]): {
   let relay: string | undefined;
   let noMdns = false;
   let remotePair = false;
+  let openWebPair = false;
   let showHelp = false;
   let showVersion = false;
   const positional: string[] = [];
@@ -59,6 +90,8 @@ function parseCliArgs(argv: string[]): {
       noMdns = true;
     } else if (arg === '--remote') {
       remotePair = true;
+    } else if (arg === '--web') {
+      openWebPair = true;
     } else if (arg === '--help' || arg === '-h') {
       showHelp = true;
     } else if (arg === '--version' || arg === '-v') {
@@ -77,6 +110,7 @@ function parseCliArgs(argv: string[]): {
     relay,
     noMdns,
     remotePair,
+    openWebPair,
     showHelp,
     showVersion,
   };
@@ -129,6 +163,16 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (cli.openWebPair) {
+    const running = await isLocalBridgeRunning(config.port);
+    if (running) {
+      const url = `http://127.0.0.1:${config.port}/pair`;
+      console.log(`Opening local OllaLink pairing GUI: ${url}`);
+      openLocalUrlInBrowser(url);
+      return;
+    }
+  }
+
   const server = new BridgeServer({ config });
   const info = await server.start();
   const ollamaOnline = await server.ollama.isOnline();
@@ -139,6 +183,7 @@ async function main(): Promise<void> {
   console.log(`  Device      : ${config.displayName} (${config.hostPlatform})`);
   console.log(`  Fingerprint : ${info.fingerprint}`);
   console.log(`  Listening   : ws://0.0.0.0:${info.port}${lanIps.length ? ` (LAN: ${lanIps.join(', ')})` : ''}`);
+  console.log(`  Pair GUI    : http://127.0.0.1:${info.port}/pair (local machine only)`);
   console.log(`  mDNS        : ${config.enableMdns ? `_ollalink._tcp.local. (port ${info.port})` : 'disabled'}`);
   console.log(`  Relay       : ${info.relayUrl ? `${info.relayUrl} (room ${info.relayRoomId})` : 'not configured (set --relay or OLLALINK_RELAY_URL)'}`);
   console.log(`  Ollama      : ${config.ollamaBaseUrl} (${ollamaOnline ? 'online' : 'offline - start Ollama locally'})`);
@@ -146,7 +191,11 @@ async function main(): Promise<void> {
   console.log('  Security    : Local loopback Ollama only; X25519 + AES-256-GCM (e2ee-v1)');
   console.log('');
 
-  if (cli.command === 'pair' || cli.remotePair) {
+  if (cli.openWebPair) {
+    const pairGuiUrl = `http://127.0.0.1:${info.port}/pair`;
+    console.log(`Opening local OllaLink pairing GUI: ${pairGuiUrl}`);
+    openLocalUrlInBrowser(pairGuiUrl);
+  } else if (cli.command === 'pair' || cli.remotePair) {
     if (!info.relayUrl) {
       console.error('[bridge] Remote pairing requires --relay <wss://...> or OLLALINK_RELAY_URL.');
       await server.stop();
@@ -161,7 +210,9 @@ async function main(): Promise<void> {
     console.log(`  配对链接 : ${pairUri}`);
     console.log('==========================================================');
     console.log('');
-    console.log('在手机「连接远程主机 → 远程短码配对」粘贴上方短码或链接即可发起 E2EE 配对。');
+    console.log(renderTerminalQr(pairUri));
+    console.log('');
+    console.log('在手机「连接远程主机 → 扫码配对」扫描上方二维码，或粘贴短码/链接即可发起 E2EE 配对。');
     console.log('');
   } else {
     console.log('Open OllaLink on your mobile device (same Wi-Fi or via Relay) to connect.');

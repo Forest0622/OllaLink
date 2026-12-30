@@ -5,6 +5,8 @@ import { MdnsDiscoveryScanner, type DiscoveredMac } from '../discovery/mdns';
 import { ProviderRegistry } from '../providers/registry';
 import {
   OciModelDownloader,
+  cleanupOrphanPartFiles,
+  downloadCompanionMmproj,
   preflightModelDownload,
   removeLocalModelFromDisk,
   type ActivePullTask,
@@ -73,8 +75,16 @@ export interface AppState {
   initialized: boolean;
   themePreference: ThemePreference;
   numCtx: number;
+  defaultSystemPrompt: string;
+  defaultTemperature: number;
+  defaultTopP: number;
   relayUrl: string;
   registryMirrorUrl: string;
+
+  // Per-conversation draft overrides (applied before first message creates the conversation)
+  draftSystemPrompt: string | null;
+  draftTemperature: number | null;
+  draftTopP: number | null;
 
   // Discovery & Connection
   discoveredMacs: DiscoveredMac[];
@@ -99,6 +109,8 @@ export interface AppState {
   pendingPullPreflight: ModelPreflightPlan | null;
   pullError: string | null;
   isResolvingPull: boolean;
+  mmprojAttachTask: { modelId: string; phase: 'downloading' | 'verifying'; ratio: number } | null;
+  mmprojAttachError: string | null;
   modelsLoading: boolean;
   modelsError: string | null;
   activeProvider: ProviderKind;
@@ -108,6 +120,7 @@ export interface AppState {
   conversations: ConversationRecord[];
   activeConversationId: string | null;
   messages: MessageRecord[];
+  scrollToMessageId: string | null;
   isStreaming: boolean;
 
   // Sheets & Navigation
@@ -116,11 +129,15 @@ export interface AppState {
   isModelPickerOpen: boolean;
   isDiscoveryOpen: boolean;
   isSettingsOpen: boolean;
+  isParamsSheetOpen: boolean;
 
   // Actions
   bootstrap: () => Promise<void>;
   setThemePreference: (pref: ThemePreference) => void;
   setNumCtx: (numCtx: number) => void;
+  setDefaultSystemPrompt: (prompt: string) => void;
+  setDefaultTemperature: (temp: number) => void;
+  setDefaultTopP: (topP: number) => void;
   setRelayUrl: (url: string) => void;
   setRegistryMirrorUrl: (url: string) => void;
   setDrawerOpen: (open: boolean) => void;
@@ -128,6 +145,13 @@ export interface AppState {
   setModelPickerOpen: (open: boolean) => void;
   setDiscoveryOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
+  setParamsSheetOpen: (open: boolean) => void;
+  updateActiveConversationParams: (patch: {
+    systemPrompt?: string | null;
+    temperature?: number | null;
+    topP?: number | null;
+  }) => void;
+  resetActiveConversationParams: () => void;
 
   refreshDiscovery: () => void;
   beginPairing: (mac: DiscoveredMac) => Promise<void>;
@@ -149,11 +173,13 @@ export interface AppState {
   resumePullLocalModel: () => Promise<void>;
   cancelPullLocalModel: () => Promise<void>;
   deleteLocalModelById: (modelId: string) => Promise<void>;
+  attachLocalModelMmproj: (modelId: string, mmprojUrl: string) => Promise<boolean>;
   unloadLocalModel: () => Promise<void>;
 
   selectModel: (provider: ProviderKind, modelId: string) => void;
   startNewChat: () => void;
-  selectConversation: (conversationId: string) => void;
+  selectConversation: (conversationId: string, focusMessageId?: string | null) => void;
+  clearScrollToMessageId: () => void;
   removeConversation: (conversationId: string) => void;
 
   sendMessage: (text: string, attachments?: ComposerAttachment[]) => Promise<void>;
@@ -216,8 +242,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
   themePreference: 'system',
   numCtx: 32768,
+  defaultSystemPrompt: '',
+  defaultTemperature: 0.7,
+  defaultTopP: 0.9,
   relayUrl: '',
   registryMirrorUrl: '',
+
+  draftSystemPrompt: null,
+  draftTemperature: null,
+  draftTopP: null,
 
   discoveredMacs: [],
   discoveryError: null,
@@ -240,6 +273,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   pendingPullPreflight: null,
   pullError: null,
   isResolvingPull: false,
+  mmprojAttachTask: null,
+  mmprojAttachError: null,
   modelsLoading: false,
   modelsError: null,
   activeProvider: 'remote-mac',
@@ -248,6 +283,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   conversations: [],
   activeConversationId: null,
   messages: [],
+  scrollToMessageId: null,
   isStreaming: false,
 
   isDrawerOpen: false,
@@ -255,14 +291,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   isModelPickerOpen: false,
   isDiscoveryOpen: false,
   isSettingsOpen: false,
+  isParamsSheetOpen: false,
 
   bootstrap: async () => {
     if (get().initialized) return;
 
     initDatabase();
+    void cleanupOrphanPartFiles();
 
     const savedTheme = getSetting('theme') as ThemePreference | null;
     const savedNumCtx = getSetting('numCtx');
+    const savedSystemPrompt = getSetting('defaultSystemPrompt') ?? '';
+    const savedTemperature = getSetting('defaultTemperature');
+    const savedTopP = getSetting('defaultTopP');
     const storedRelaySetting = getSetting('relayUrl');
     const savedRelayUrl =
       storedRelaySetting !== null ? storedRelaySetting : DEFAULT_RELAY_URL;
@@ -274,6 +315,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const localModels = listLocalModels();
 
     bridgeClient.setDefaultRelayUrl(savedRelayUrl || null);
+
+    const parsedTemp = savedTemperature !== null ? Number(savedTemperature) : 0.7;
+    const parsedTopP = savedTopP !== null ? Number(savedTopP) : 0.9;
 
     const resolvedProvider: ProviderKind =
       savedProvider === 'on-device' || savedProvider === 'remote-mac'
@@ -294,6 +338,11 @@ export const useAppStore = create<AppState>((set, get) => ({
           ? savedTheme
           : 'system',
       numCtx: savedNumCtx ? Number(savedNumCtx) || 32768 : 32768,
+      defaultSystemPrompt: savedSystemPrompt,
+      defaultTemperature:
+        Number.isFinite(parsedTemp) && parsedTemp >= 0 && parsedTemp <= 2 ? parsedTemp : 0.7,
+      defaultTopP:
+        Number.isFinite(parsedTopP) && parsedTopP >= 0 && parsedTopP <= 1 ? parsedTopP : 0.9,
       relayUrl: savedRelayUrl,
       registryMirrorUrl: savedMirrorUrl,
       activeProvider: resolvedProvider,
@@ -387,6 +436,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ numCtx });
   },
 
+  setDefaultSystemPrompt: (prompt) => {
+    setSetting('defaultSystemPrompt', prompt);
+    set({ defaultSystemPrompt: prompt });
+  },
+
+  setDefaultTemperature: (temp) => {
+    const clamped = Math.max(0, Math.min(2, Number(temp.toFixed(2))));
+    setSetting('defaultTemperature', String(clamped));
+    set({ defaultTemperature: clamped });
+  },
+
+  setDefaultTopP: (topP) => {
+    const clamped = Math.max(0, Math.min(1, Number(topP.toFixed(2))));
+    setSetting('defaultTopP', String(clamped));
+    set({ defaultTopP: clamped });
+  },
+
   setRelayUrl: (url) => {
     const cleaned = url.trim().replace(/\/+$/, '');
     setSetting('relayUrl', cleaned);
@@ -421,6 +487,31 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (open && get().connectionStatus === 'connected') {
       void get().refreshMacSystemStatus();
     }
+  },
+  setParamsSheetOpen: (open) => set({ isParamsSheetOpen: open }),
+
+  updateActiveConversationParams: (patch) => {
+    const activeId = get().activeConversationId;
+    if (activeId) {
+      updateConversation(activeId, patch);
+      set({ conversations: listConversations() });
+      return;
+    }
+    set((prev) => ({
+      draftSystemPrompt:
+        patch.systemPrompt !== undefined ? patch.systemPrompt : prev.draftSystemPrompt,
+      draftTemperature:
+        patch.temperature !== undefined ? patch.temperature : prev.draftTemperature,
+      draftTopP: patch.topP !== undefined ? patch.topP : prev.draftTopP,
+    }));
+  },
+
+  resetActiveConversationParams: () => {
+    get().updateActiveConversationParams({
+      systemPrompt: null,
+      temperature: null,
+      topP: null,
+    });
   },
 
   refreshDiscovery: () => {
@@ -710,6 +801,46 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
+  attachLocalModelMmproj: async (modelId, mmprojUrl) => {
+    const target = get().localModels.find((m) => m.modelId === modelId);
+    if (!target || get().mmprojAttachTask) return false;
+
+    const canAccelerateViaLan =
+      get().connectionStatus === 'connected' && get().activeBridge?.channel === 'lan';
+
+    set({
+      mmprojAttachTask: { modelId, phase: 'downloading', ratio: 0 },
+      mmprojAttachError: null,
+    });
+
+    try {
+      await providerRegistry.onDevice.unload(modelId);
+      await downloadCompanionMmproj(
+        target,
+        mmprojUrl,
+        (phase, ratio) => {
+          set({ mmprojAttachTask: { modelId, phase, ratio } });
+        },
+        canAccelerateViaLan
+          ? (req) => bridgeClient.requestBlobTicket(req)
+          : undefined,
+      );
+      set({
+        localModels: listLocalModels(),
+        loadedLocalModelId: providerRegistry.onDevice.getLoadedModelId(),
+        mmprojAttachTask: null,
+        mmprojAttachError: null,
+      });
+      return true;
+    } catch (err) {
+      set({
+        mmprojAttachTask: null,
+        mmprojAttachError: err instanceof Error ? err.message : '挂载 mmproj 失败',
+      });
+      return false;
+    }
+  },
+
   unloadLocalModel: async () => {
     await providerRegistry.onDevice.unload();
     set({ loadedLocalModelId: null });
@@ -738,22 +869,32 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       activeConversationId: null,
       messages: [],
+      scrollToMessageId: null,
+      draftSystemPrompt: null,
+      draftTemperature: null,
+      draftTopP: null,
       isDrawerOpen: false,
     });
   },
 
-  selectConversation: (conversationId) => {
+  selectConversation: (conversationId, focusMessageId = null) => {
     get().abortStreaming();
     const conv = get().conversations.find((c) => c.id === conversationId);
     const msgs = listMessages(conversationId);
     set({
       activeConversationId: conversationId,
       messages: msgs,
+      scrollToMessageId: focusMessageId,
+      draftSystemPrompt: null,
+      draftTemperature: null,
+      draftTopP: null,
       activeProvider: conv?.activeProvider ?? get().activeProvider,
       activeModel: conv?.activeModel ?? get().activeModel,
       isDrawerOpen: false,
     });
   },
+
+  clearScrollToMessageId: () => set({ scrollToMessageId: null }),
 
   removeConversation: (conversationId) => {
     deleteConversation(conversationId);
@@ -816,6 +957,21 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const now = Date.now();
     let conversationId = state.activeConversationId;
+    const activeConv = conversationId
+      ? state.conversations.find((c) => c.id === conversationId)
+      : null;
+
+    const effectiveSystemPrompt =
+      (activeConv?.systemPrompt !== undefined && activeConv?.systemPrompt !== null
+        ? activeConv.systemPrompt
+        : state.draftSystemPrompt !== null
+          ? state.draftSystemPrompt
+          : state.defaultSystemPrompt
+      ).trim();
+    const effectiveTemperature =
+      activeConv?.temperature ?? state.draftTemperature ?? state.defaultTemperature;
+    const effectiveTopP =
+      activeConv?.topP ?? state.draftTopP ?? state.defaultTopP;
 
     if (!conversationId) {
       conversationId = Crypto.randomUUID();
@@ -824,6 +980,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         title: deriveTitle(trimmed || displayText),
         activeProvider: providerKind,
         activeModel: model,
+        systemPrompt: state.draftSystemPrompt,
+        temperature: state.draftTemperature,
+        topP: state.draftTopP,
         createdAt: now,
         updatedAt: now,
       });
@@ -867,6 +1026,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     insertMessage(assistantMsg);
 
     const historyForModel: CanonicalMessage[] = [
+      ...(effectiveSystemPrompt
+        ? [{ role: 'system' as const, content: effectiveSystemPrompt }]
+        : []),
       ...state.messages
         .filter((m) => m.status !== 'error' && (m.content.trim().length > 0 || m.role === 'user'))
         .map((m) => ({ role: m.role, content: m.content })),
@@ -881,6 +1043,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeConversationId: conversationId,
       conversations: listConversations(),
       messages: [...state.messages, userMsg, assistantMsg],
+      draftSystemPrompt: null,
+      draftTemperature: null,
+      draftTopP: null,
       isStreaming: true,
     });
 
@@ -917,7 +1082,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         conversationId,
         model,
         messages: historyForModel,
-        options: { numCtx: get().numCtx },
+        options: {
+          numCtx: get().numCtx,
+          temperature: effectiveTemperature,
+          topP: effectiveTopP,
+        },
         signal: controller.signal,
       });
 
@@ -1033,11 +1202,25 @@ export const useAppStore = create<AppState>((set, get) => ({
       updatedAt: now,
     });
 
-    const historyForModel: CanonicalMessage[] = keptMessages
-      .filter((m) => m.status !== 'error' && (m.content.trim().length > 0 || m.role === 'user'))
-      .map((m) => ({ role: m.role, content: m.content }));
+    const activeConv = state.conversations.find((c) => c.id === conversationId);
+    const effectiveSystemPrompt = (
+      activeConv?.systemPrompt !== undefined && activeConv?.systemPrompt !== null
+        ? activeConv.systemPrompt
+        : state.defaultSystemPrompt
+    ).trim();
+    const effectiveTemperature = activeConv?.temperature ?? state.defaultTemperature;
+    const effectiveTopP = activeConv?.topP ?? state.defaultTopP;
 
-    if (historyForModel.length === 0) return;
+    const historyForModel: CanonicalMessage[] = [
+      ...(effectiveSystemPrompt
+        ? [{ role: 'system' as const, content: effectiveSystemPrompt }]
+        : []),
+      ...keptMessages
+        .filter((m) => m.status !== 'error' && (m.content.trim().length > 0 || m.role === 'user'))
+        .map((m) => ({ role: m.role, content: m.content })),
+    ];
+
+    if (historyForModel.filter((m) => m.role !== 'system').length === 0) return;
 
     set({
       messages: [...keptMessages, newAssistantMsg],
@@ -1077,7 +1260,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         conversationId,
         model,
         messages: historyForModel,
-        options: { numCtx: get().numCtx },
+        options: {
+          numCtx: get().numCtx,
+          temperature: effectiveTemperature,
+          topP: effectiveTopP,
+        },
         signal: controller.signal,
       });
 

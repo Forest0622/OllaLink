@@ -20,12 +20,16 @@ describe('@ollalink/protocol frames', () => {
       requestId: 'req-1',
       model: 'qwen3.5:4b',
       messages: [{ role: 'user', content: 'hello' }],
-      options: { numCtx: 32768 },
+      options: { numCtx: 32768, temperature: 0.7, topP: 0.9 },
     });
     const parsedClient = parseClientEnvelope(clientJson);
     expect(parsedClient.v).toBe(PROTOCOL_VERSION);
     expect(parsedClient.mode).toBe('lan-auth');
     expect(parsedClient.frame.type).toBe('chat.send');
+    if (parsedClient.frame.type === 'chat.send') {
+      expect(parsedClient.frame.options?.temperature).toBe(0.7);
+      expect(parsedClient.frame.options?.topP).toBe(0.9);
+    }
 
     const bridgeJson = wrapBridgeFrame({
       type: 'chat.chunk',

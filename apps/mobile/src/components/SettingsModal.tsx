@@ -33,6 +33,8 @@ import {
   CONTEXT_LENGTH_STEPS,
   FONTS,
   RADII,
+  TEMPERATURE_STEPS,
+  TOP_P_STEPS,
   formatBytes,
   formatContextLabel,
   type ThemePreference,
@@ -67,6 +69,12 @@ export function SettingsModal() {
   const setThemePreference = useAppStore((s) => s.setThemePreference);
   const numCtx = useAppStore((s) => s.numCtx);
   const setNumCtx = useAppStore((s) => s.setNumCtx);
+  const defaultSystemPrompt = useAppStore((s) => s.defaultSystemPrompt);
+  const setDefaultSystemPrompt = useAppStore((s) => s.setDefaultSystemPrompt);
+  const defaultTemperature = useAppStore((s) => s.defaultTemperature);
+  const setDefaultTemperature = useAppStore((s) => s.setDefaultTemperature);
+  const defaultTopP = useAppStore((s) => s.defaultTopP);
+  const setDefaultTopP = useAppStore((s) => s.setDefaultTopP);
   const relayUrl = useAppStore((s) => s.relayUrl);
   const setRelayUrl = useAppStore((s) => s.setRelayUrl);
   const registryMirrorUrl = useAppStore((s) => s.registryMirrorUrl);
@@ -90,7 +98,10 @@ export function SettingsModal() {
   const [mirrorDraft, setMirrorDraft] = useState(registryMirrorUrl);
   const [networkSavedNotice, setNetworkSavedNotice] = useState(false);
 
-  const totalLocalBytes = localModels.reduce((sum, m) => sum + m.sizeBytes, 0);
+  const totalLocalBytes = localModels.reduce(
+    (sum, m) => sum + m.sizeBytes + (m.mmprojSizeBytes ?? 0),
+    0,
+  );
 
   const confirmDeleteModel = (modelId: string, sizeBytes: number) => {
     Alert.alert(
@@ -309,6 +320,183 @@ export function SettingsModal() {
                   );
                 })}
               </View>
+            </View>
+
+            <View
+              style={{
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: colors.border.hairline,
+                marginTop: 6,
+                paddingTop: 12,
+                gap: 8,
+              }}
+            >
+              <View style={styles.rowTitleGroup}>
+                <Text style={[styles.rowTitle, { color: colors.text.primary }]}>
+                  温度（Temperature）
+                </Text>
+                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>
+                  {defaultTemperature.toFixed(1)}
+                </Text>
+              </View>
+              <Text style={[styles.rowSub, { color: colors.text.secondary }]}>
+                数值越低回答越严谨确定，数值越高发散与创造性越强。
+              </Text>
+              <View style={styles.stepsTrackWrap}>
+                <View
+                  style={[styles.stepsTrack, { backgroundColor: colors.border.hairline }]}
+                />
+                <View style={styles.stepsRow}>
+                  {TEMPERATURE_STEPS.map((step) => {
+                    const selected = Math.abs(defaultTemperature - step) < 0.05;
+                    return (
+                      <Pressable
+                        key={step}
+                        onPress={() => setDefaultTemperature(step)}
+                        hitSlop={8}
+                        style={styles.stepItem}
+                      >
+                        <View
+                          style={[
+                            styles.stepDot,
+                            {
+                              backgroundColor: selected
+                                ? colors.action.primaryBg
+                                : colors.border.strong,
+                              width: selected ? 14 : 7,
+                              height: selected ? 14 : 7,
+                              borderRadius: selected ? 7 : 3.5,
+                            },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.stepLabel,
+                            {
+                              color: selected ? colors.text.primary : colors.text.muted,
+                              fontWeight: selected ? '600' : '400',
+                            },
+                          ]}
+                        >
+                          {step.toFixed(1)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+
+            <View
+              style={{
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: colors.border.hairline,
+                marginTop: 6,
+                paddingTop: 12,
+                gap: 8,
+              }}
+            >
+              <View style={styles.rowTitleGroup}>
+                <Text style={[styles.rowTitle, { color: colors.text.primary }]}>
+                  核采样（Top-P）
+                </Text>
+                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>
+                  {defaultTopP.toFixed(2)}
+                </Text>
+              </View>
+              <View style={styles.stepsTrackWrap}>
+                <View
+                  style={[styles.stepsTrack, { backgroundColor: colors.border.hairline }]}
+                />
+                <View style={styles.stepsRow}>
+                  {TOP_P_STEPS.map((step) => {
+                    const selected = Math.abs(defaultTopP - step) < 0.02;
+                    return (
+                      <Pressable
+                        key={step}
+                        onPress={() => setDefaultTopP(step)}
+                        hitSlop={8}
+                        style={styles.stepItem}
+                      >
+                        <View
+                          style={[
+                            styles.stepDot,
+                            {
+                              backgroundColor: selected
+                                ? colors.action.primaryBg
+                                : colors.border.strong,
+                              width: selected ? 14 : 7,
+                              height: selected ? 14 : 7,
+                              borderRadius: selected ? 7 : 3.5,
+                            },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.stepLabel,
+                            {
+                              color: selected ? colors.text.primary : colors.text.muted,
+                              fontWeight: selected ? '600' : '400',
+                            },
+                          ]}
+                        >
+                          {step.toFixed(2)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+
+            <View
+              style={{
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: colors.border.hairline,
+                marginTop: 6,
+                paddingTop: 12,
+                gap: 8,
+              }}
+            >
+              <View style={styles.rowTitleGroup}>
+                <Text style={[styles.rowTitle, { color: colors.text.primary }]}>
+                  默认 System Prompt
+                </Text>
+                {defaultSystemPrompt.trim().length > 0 ? (
+                  <Pressable
+                    onPress={() => setDefaultSystemPrompt('')}
+                    hitSlop={8}
+                    style={({ pressed }) => [pressed && { opacity: 0.6 }]}
+                  >
+                    <Text style={[styles.monoValue, { color: colors.text.muted }]}>清空</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Text style={[styles.rowSub, { color: colors.text.secondary }]}>
+                作用于全部新对话（可在顶栏参数入口按单次对话覆盖），端侧与远程主机统一生效。
+              </Text>
+              <TextInput
+                value={defaultSystemPrompt}
+                onChangeText={setDefaultSystemPrompt}
+                placeholder="例如：请始终使用简洁、准确的中文技术表达回答问题。"
+                placeholderTextColor={colors.text.muted}
+                selectionColor={colors.text.primary}
+                cursorColor={colors.text.primary}
+                multiline
+                maxLength={4000}
+                style={[
+                  styles.urlInput,
+                  {
+                    minHeight: 74,
+                    maxHeight: 136,
+                    textAlignVertical: 'top',
+                    fontFamily: FONTS.sans,
+                    color: colors.text.primary,
+                    backgroundColor: colors.bg.canvas,
+                    borderColor: colors.border.hairline,
+                  },
+                ]}
+              />
             </View>
           </View>
 
@@ -615,12 +803,18 @@ export function SettingsModal() {
                       {model.modelId}
                     </Text>
                     <Text style={[styles.monoMeta, { color: colors.text.secondary }]}>
-                      {formatBytes(model.sizeBytes)}
+                      {formatBytes(model.sizeBytes + (model.mmprojSizeBytes ?? 0))}
                       {model.architecture ? ` · ${model.architecture}` : ''}
+                      {model.mmprojPath ? ' · Vision' : ''}
                     </Text>
                   </View>
                   <Pressable
-                    onPress={() => confirmDeleteModel(model.modelId, model.sizeBytes)}
+                    onPress={() =>
+                      confirmDeleteModel(
+                        model.modelId,
+                        model.sizeBytes + (model.mmprojSizeBytes ?? 0),
+                      )
+                    }
                     hitSlop={8}
                     style={({ pressed }) => [pressed && { opacity: 0.6 }]}
                   >
@@ -650,7 +844,7 @@ export function SettingsModal() {
               <Info size={17} strokeWidth={1.75} color={colors.text.secondary} />
               <View style={styles.rowTitleGroup}>
                 <Text style={[styles.rowTitle, { color: colors.text.primary }]}>OllaLink</Text>
-                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>v1.0.0</Text>
+                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>v1.1.0</Text>
               </View>
             </View>
             <Text style={[styles.rowSub, { color: colors.text.secondary }]}>

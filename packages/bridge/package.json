@@ -1,6 +1,6 @@
 {
   "name": "@ollalink/bridge",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Cross-platform desktop companion bridge (macOS / Windows / Linux) for OllaLink with loopback-only Ollama access, mDNS discovery, LAN blob acceleration, and E2EE relay.",
   "license": "MIT",
@@ -22,10 +22,12 @@
   "dependencies": {
     "@homebridge/ciao": "^1.3.1",
     "@ollalink/protocol": "workspace:*",
+    "qrcode": "^1.5.4",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.5.14",
     "esbuild": "^0.28.2",
     "postject": "1.0.0-alpha.6",
