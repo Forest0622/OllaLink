@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
+### Added
+- **Android Network Security & Transport Guard**:
+  - Extended `apps/mobile/plugins/withLocalNetwork.js` to generate and inject `res/xml/network_security_config.xml` (pinning public registries/relays to strict TLS while permitting private LAN IP literals) plus `ACCESS_NETWORK_STATE`, `libOpenCL.so` optional native library declaration, `com.rnllama.**` ProGuard keep rule, Kotlin 1.9.25 alignment, Android New Architecture flag, and env-driven Release Keystore signing.
+  - Added `isPrivateLanHost()` and `assertSafeTransportUrl()` in `@ollalink/protocol` (with unit tests) and wired them into `BridgeClient` and `OciModelDownloader` so cleartext `ws://` / `http://` is strictly limited to RFC1918 / loopback / link-local / `.local` hosts.
+- **Android On-Device Inference Optimization (`llama.rn`)**:
+  - Added heterogeneous SoC thread sizing (`resolveAndroidThreadCount()`, targeting 4 performance threads on 6–8+ core Android devices) and an opt-in **OpenCL GPU Acceleration** toggle in `SettingsModal` (defaulting to CPU safe mode with automatic fallback to CPU if OpenCL is unsupported).
+  - Updated `TopBar` and `SettingsModal` to dynamically display the active on-device backend (`Metal` / `OpenCL` / `CPU`).
+- **Android `NsdManager` mDNS Stability**:
+  - Upgraded `MdnsDiscoveryScanner` to structured `scan({ implType: ImplType.NSD })` options, `checkLocalNetworkAccess()` compatibility, `serviceName -> bridgeId` removal mapping, IPv4/IPv6 `%iface` & TXT NUL-byte sanitization, debounced Android refresh restarts, and transient NSD error suppression.
+- **Android Visual, Edge-to-Edge, BackHandler & Keyboard Polish**:
+  - Added Android adaptive icon assets (`adaptive-icon-foreground.png` + `adaptive-icon-monochrome.png`) and seamless Edge-to-Edge transparent status/navigation bars (`WindowCompat.setDecorFitsSystemWindows` + `Theme.AppCompat.DayNight.NoActionBar`).
+  - Added layered Android hardware/gesture `BackHandler` across `App.tsx` and `QrScannerOverlay` (closing QR scanner → Settings → Params → Discovery → ModelPicker → SideDrawer before exiting).
+  - Added `KeyboardAvoidContainer` eliminating React Native's Android keyboard-dismiss residual padding bug across Android 11–16.
+  - Generalized iOS-specific permission copy and Android file-picker MIME filters in `ChatComposer` and `SettingsModal`.
+- **Automated Android Release APK Pipeline**:
+  - Added `build-android-apk` job to `.github/workflows/release.yml` building signed `OllaLink-<tag>-android-arm64-v8a.apk` with GitHub Secrets keystore support and aggregating it into `SHA256SUMS.txt`.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

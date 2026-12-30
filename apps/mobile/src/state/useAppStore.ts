@@ -1,7 +1,9 @@
+import { Platform } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import type { CanonicalMessage, ModelDescriptor, ProviderKind } from '@ollalink/protocol';
 import { MdnsDiscoveryScanner, type DiscoveredMac } from '../discovery/mdns';
+import type { OnDeviceBackendKind } from '../providers/on-device';
 import { ProviderRegistry } from '../providers/registry';
 import {
   OciModelDownloader,
@@ -80,6 +82,9 @@ export interface AppState {
   defaultTopP: number;
   relayUrl: string;
   registryMirrorUrl: string;
+  androidGpuAcceleration: boolean;
+  onDeviceBackend: OnDeviceBackendKind;
+  androidGpuFallbackReason: string | null;
 
   // Per-conversation draft overrides (applied before first message creates the conversation)
   draftSystemPrompt: string | null;
@@ -140,6 +145,7 @@ export interface AppState {
   setDefaultTopP: (topP: number) => void;
   setRelayUrl: (url: string) => void;
   setRegistryMirrorUrl: (url: string) => void;
+  setAndroidGpuAcceleration: (enabled: boolean) => Promise<void>;
   setDrawerOpen: (open: boolean) => void;
   toggleSidebarCollapsed: () => void;
   setModelPickerOpen: (open: boolean) => void;
@@ -247,6 +253,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   defaultTopP: 0.9,
   relayUrl: '',
   registryMirrorUrl: '',
+  androidGpuAcceleration: false,
+  onDeviceBackend: Platform.OS === 'ios' ? 'metal' : 'cpu',
+  androidGpuFallbackReason: null,
 
   draftSystemPrompt: null,
   draftTemperature: null,
@@ -308,6 +317,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const savedRelayUrl =
       storedRelaySetting !== null ? storedRelaySetting : DEFAULT_RELAY_URL;
     const savedMirrorUrl = getSetting('registryMirrorUrl') ?? '';
+    const savedAndroidGpu = getSetting('androidGpuAcceleration') === '1';
     const savedProvider = getSetting('lastActiveProvider') as ProviderKind | null;
     const savedModel = getSetting('lastActiveModel');
     const conversations = listConversations();
@@ -315,6 +325,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const localModels = listLocalModels();
 
     bridgeClient.setDefaultRelayUrl(savedRelayUrl || null);
+    providerRegistry.onDevice.setAndroidGpuAcceleration(savedAndroidGpu);
 
     const parsedTemp = savedTemperature !== null ? Number(savedTemperature) : 0.7;
     const parsedTopP = savedTopP !== null ? Number(savedTopP) : 0.9;
@@ -345,6 +356,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         Number.isFinite(parsedTopP) && parsedTopP >= 0 && parsedTopP <= 1 ? parsedTopP : 0.9,
       relayUrl: savedRelayUrl,
       registryMirrorUrl: savedMirrorUrl,
+      androidGpuAcceleration: savedAndroidGpu,
+      onDeviceBackend: providerRegistry.onDevice.getActiveBackend(),
+      androidGpuFallbackReason: providerRegistry.onDevice.getLastGpuFallbackReason(),
       activeProvider: resolvedProvider,
       activeModel: resolvedModel,
       conversations,
@@ -464,6 +478,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     const cleaned = url.trim().replace(/\/+$/, '');
     setSetting('registryMirrorUrl', cleaned);
     set({ registryMirrorUrl: cleaned });
+  },
+
+  setAndroidGpuAcceleration: async (enabled) => {
+    setSetting('androidGpuAcceleration', enabled ? '1' : '0');
+    providerRegistry.onDevice.setAndroidGpuAcceleration(enabled);
+    await providerRegistry.onDevice.unload();
+    set({
+      androidGpuAcceleration: enabled,
+      loadedLocalModelId: null,
+      onDeviceBackend: providerRegistry.onDevice.getActiveBackend(),
+      androidGpuFallbackReason: providerRegistry.onDevice.getLastGpuFallbackReason(),
+    });
   },
 
   setDrawerOpen: (open) => set({ isDrawerOpen: open }),
@@ -843,7 +869,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   unloadLocalModel: async () => {
     await providerRegistry.onDevice.unload();
-    set({ loadedLocalModelId: null });
+    set({
+      loadedLocalModelId: null,
+      onDeviceBackend: providerRegistry.onDevice.getActiveBackend(),
+      androidGpuFallbackReason: providerRegistry.onDevice.getLastGpuFallbackReason(),
+    });
   },
 
   selectModel: (provider, modelId) => {
@@ -1136,6 +1166,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       set((prev) => ({
         isStreaming: false,
         loadedLocalModelId: providerRegistry.onDevice.getLoadedModelId(),
+        onDeviceBackend: providerRegistry.onDevice.getActiveBackend(),
+        androidGpuFallbackReason: providerRegistry.onDevice.getLastGpuFallbackReason(),
         conversations: listConversations(),
         messages: prev.messages.map((m) =>
           m.id === assistantMsgId
@@ -1314,6 +1346,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       set((prev) => ({
         isStreaming: false,
         loadedLocalModelId: providerRegistry.onDevice.getLoadedModelId(),
+        onDeviceBackend: providerRegistry.onDevice.getActiveBackend(),
+        androidGpuFallbackReason: providerRegistry.onDevice.getLastGpuFallbackReason(),
         conversations: listConversations(),
         messages: prev.messages.map((m) =>
           m.id === newAssistantId

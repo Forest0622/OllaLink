@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +15,7 @@ import { useAppStore } from '../state/useAppStore';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII, TEMPERATURE_STEPS, TOP_P_STEPS } from '../theme/tokens';
+import { KeyboardAvoidContainer } from './KeyboardAvoidContainer';
 
 /**
  * Lightweight per-conversation override sheet for System Prompt, Temperature, and Top-P.
@@ -93,9 +92,9 @@ export function ConversationParamsSheet() {
 
   return (
     <View style={styles.modalRoot}>
-      <KeyboardAvoidingView
+      <KeyboardAvoidContainer
         style={[styles.overlay, layout.isTablet && styles.overlayTablet]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        deductBottomInset={false}
       >
         <Animated.View style={[styles.backdrop, { opacity: anim }]}>
           <Pressable
@@ -306,7 +305,7 @@ export function ConversationParamsSheet() {
             </Text>
           </ScrollView>
         </Animated.View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidContainer>
     </View>
   );
 }

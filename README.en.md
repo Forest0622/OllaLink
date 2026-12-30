@@ -22,13 +22,12 @@ No source checkout or Node.js installation required. Download ready-to-run packa
 | Platform | Release Asset | Installation & Quickstart |
 | :--- | :--- | :--- |
 | **iOS / iPadOS** | `OllaLink-<ver>-ios-unsigned.ipa` | Self-contained Release IPA (no Metro required). Sideload using AltStore, SideStore, Sideloadly, or Xcode. |
+| **Android** | `OllaLink-<ver>-android-arm64-v8a.apk` | Signed standalone Release APK (on-device `llama.rn` CPU / optional OpenCL GPU + full E2EE). Install directly on arm64-v8a devices. |
 | **macOS Bridge** | `ollalink-bridge-<ver>-macos-arm64.tar.gz`<br>`ollalink-bridge-<ver>-macos-x64.tar.gz` | Extract, clear quarantine once (`xattr -d com.apple.quarantine ./ollalink-bridge`), then run `./ollalink-bridge` or `./install-macos-launchagent.sh` for login auto-start. |
 | **Windows Bridge** | `ollalink-bridge-<ver>-windows-x64.zip` | Extract and run `.\ollalink-bridge.exe`, or register auto-start + Private LAN firewall rules (TCP `11435` & UDP `5353`) in an Administrator PowerShell: `powershell -ExecutionPolicy Bypass -File .\install-windows-task.ps1 -ConfigureFirewall`. |
 | **Linux Bridge** | `ollalink-bridge-<ver>-linux-x64.tar.gz`<br>`ollalink-bridge-<ver>-linux-arm64.tar.gz` | Extract and run `./ollalink-bridge`, or install a `systemd` service via `./install-linux-systemd.sh --user` (or `sudo ./install-linux-systemd.sh --system --configure-firewall` for headless servers). |
 | **Cloudflare Relay** | Built-in `packages/relay` | Deploy to the Cloudflare Workers Free Plan in 2 commands (see Step 2 below). |
 | **Checksums** | `SHA256SUMS.txt` | Verify archive integrity via `shasum -a 256 -c SHA256SUMS.txt` (macOS), `sha256sum -c SHA256SUMS.txt` (Linux), or `Get-FileHash` (Windows). |
-
-> Android Release `.apk` packaging is scheduled for Stage 4 (`v1.2.0`) in [ROADMAP.md](./ROADMAP.md).
 
 ## Repository Layout
 
@@ -137,12 +136,18 @@ npx expo start --dev-client --host lan --port 8081
 Standalone Release build (embeds JS bundle; no Metro server required):
 
 ```bash
+# iOS
 cd apps/mobile/ios
 xcodebuild -workspace OllaLink.xcworkspace \
   -scheme OllaLink \
   -configuration Release \
   -destination 'generic/platform=iOS' \
   -allowProvisioningUpdates build
+
+# Android (requires JDK 17 & Android SDK)
+cd apps/mobile
+CI=1 npx expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -PrnllamaBuildFromSource=false
 ```
 
 ## Documentation

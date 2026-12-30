@@ -5,6 +5,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import {
   OCI_MANIFEST_ACCEPT,
+  assertSafeTransportUrl,
   estimateOnDeviceMemory,
   extractOllamaManifestLayers,
   parseGgufHeader,
@@ -80,7 +81,8 @@ function normalizeMirrorOrigin(raw?: string | null): string | null {
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   const match = withScheme.match(/^(https?):\/\/([^/?#]+)/i);
   if (!match || !match[1] || !match[2]) return null;
-  return `${match[1].toLowerCase()}://${match[2]}`;
+  const origin = `${match[1].toLowerCase()}://${match[2]}`;
+  return assertSafeTransportUrl(origin);
 }
 
 export function formatDownloadSpeed(bytesPerSec: number): string {
@@ -158,7 +160,7 @@ function decodeBase64ToBytes(b64: string): Uint8Array {
 async function fetchSmallTextBlob(url: string | null): Promise<string | null> {
   if (!url) return null;
   try {
-    const res = await fetch(url);
+    const res = await fetch(assertSafeTransportUrl(url));
     if (!res.ok) return null;
     const text = await res.text();
     return text.trim() || null;
@@ -194,9 +196,10 @@ export async function preflightModelDownload(
   const customMirrorOrigin = normalizeMirrorOrigin(options.mirrorBaseUrl);
 
   if (ref.kind === 'hf-gguf') {
+    const safeUrl = assertSafeTransportUrl(ref.url);
     let sizeBytes = 0;
     try {
-      const head = await fetch(ref.url, { method: 'HEAD' });
+      const head = await fetch(safeUrl, { method: 'HEAD' });
       if (!head.ok) {
         throw new Error(`无法访问该 GGUF 链接（HTTP ${head.status}）`);
       }
@@ -479,6 +482,7 @@ export class OciModelDownloader {
       }
     }
     this.routeLabel = routeLabel;
+    effectiveUrl = assertSafeTransportUrl(effectiveUrl);
     this.isLanRoute = effectiveUrl.startsWith('http://');
 
     callbacks.onUpdate({
@@ -730,6 +734,7 @@ export class OciModelDownloader {
           }
         }
 
+        projUrl = assertSafeTransportUrl(projUrl);
         const projIsLan = projUrl.startsWith('http://');
         this.activeDownloadStage = 'projector';
         this.isLanRoute = projIsLan;
@@ -949,6 +954,7 @@ export async function downloadCompanionMmproj(
   }
 
   onProgress?.('downloading', 0);
+  effectiveUrl = assertSafeTransportUrl(effectiveUrl);
   const resumable = FileSystem.createDownloadResumable(effectiveUrl, partUri, {}, (dp) => {
     const ratio =
       dp.totalBytesExpectedToWrite > 0

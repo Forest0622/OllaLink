@@ -16,6 +16,8 @@ import {
 } from '@ollalink/protocol';
 import { getLocalModel, listLocalModels, type LocalModelRecord } from '../storage/database';
 
+export type OnDeviceBackendKind = 'metal' | 'opencl' | 'cpu';
+
 const DEFAULT_STOP_WORDS = [
   '</s>',
   '<|end|>',
@@ -27,6 +29,31 @@ const DEFAULT_STOP_WORDS = [
   '<|end_of_turn|>',
   '<|endoftext|>',
 ];
+
+/**
+ * Selects an optimal CPU thread count for Android heterogeneous big.LITTLE SoCs.
+ * Oversubscribing efficiency cores typically slows matrix multiplication in llama.cpp,
+ * so we target the prime/performance cluster (4 threads on 6-8+ core devices).
+ */
+export function resolveAndroidThreadCount(logicalCores?: number | null): number {
+  const navConcurrency = (
+    globalThis as { navigator?: { hardwareConcurrency?: unknown } }
+  ).navigator?.hardwareConcurrency;
+  const reported =
+    typeof logicalCores === 'number' && Number.isFinite(logicalCores) && logicalCores > 0
+      ? Math.floor(logicalCores)
+      : typeof navConcurrency === 'number' &&
+          Number.isFinite(navConcurrency) &&
+          navConcurrency > 0
+        ? Math.floor(navConcurrency)
+        : null;
+
+  if (!reported) return 4;
+  if (reported >= 8) return 4;
+  if (reported >= 6) return 4;
+  if (reported >= 4) return 3;
+  return Math.max(1, reported - 1);
+}
 
 class AsyncStreamQueue {
   private readonly items: StreamChunk[] = [];
@@ -100,13 +127,13 @@ function formatLoadError(err: unknown, record: LocalModelRecord): string {
     return '设备可用内存不足，无法加载该本地模型，请尝试更小量化版本或切换至「远程主机」运行。';
   }
   if (lower.includes('jsi') || lower.includes('rnllama')) {
-    return '端侧推理引擎尚未在当前原生客户端中就绪，请重新安装含 llama.rn 的 Dev Client。';
+    return '端侧推理引擎尚未在当前原生客户端中就绪，请重新安装含 llama.rn 的原生构建包。';
   }
   return `本地模型加载失败：${raw}`;
 }
 
 /**
- * On-device inference provider powered by llama.rn (iOS Metal / Android Vulkan).
+ * On-device inference provider powered by llama.rn (iOS Metal / Android CPU & optional OpenCL).
  * Keeps at most one LlamaContext resident in memory at a time to protect mobile RAM.
  */
 export class OnDeviceProvider implements InferenceProvider {
@@ -115,10 +142,34 @@ export class OnDeviceProvider implements InferenceProvider {
   private context: LlamaContext | null = null;
   private loadedModelId: string | null = null;
   private loadedNumCtx = 0;
+  private loadedWithAndroidGpu = false;
   private multimodalLoadedModelId: string | null = null;
+
+  private androidGpuAcceleration = false;
+  private activeBackend: OnDeviceBackendKind = Platform.OS === 'ios' ? 'metal' : 'cpu';
+  private lastGpuFallbackReason: string | null = null;
 
   getLoadedModelId(): string | null {
     return this.loadedModelId;
+  }
+
+  getActiveBackend(): OnDeviceBackendKind {
+    return this.activeBackend;
+  }
+
+  getLastGpuFallbackReason(): string | null {
+    return this.lastGpuFallbackReason;
+  }
+
+  getAndroidGpuAcceleration(): boolean {
+    return this.androidGpuAcceleration;
+  }
+
+  setAndroidGpuAcceleration(enabled: boolean): void {
+    this.androidGpuAcceleration = enabled;
+    if (!enabled) {
+      this.lastGpuFallbackReason = null;
+    }
   }
 
   async listModels(): Promise<ModelDescriptor[]> {
@@ -141,7 +192,9 @@ export class OnDeviceProvider implements InferenceProvider {
     this.context = null;
     this.loadedModelId = null;
     this.loadedNumCtx = 0;
+    this.loadedWithAndroidGpu = false;
     this.multimodalLoadedModelId = null;
+    this.activeBackend = Platform.OS === 'ios' ? 'metal' : 'cpu';
     if (hadMultimodal) {
       try {
         await ctx.releaseMultimodal();
@@ -157,13 +210,15 @@ export class OnDeviceProvider implements InferenceProvider {
   }
 
   private async ensureContext(record: LocalModelRecord, requestedCtx: number): Promise<LlamaContext> {
-    // Cap on-device context length conservatively to protect iOS Jetsam memory limits
+    // Cap on-device context length conservatively to protect mobile Jetsam/LMK memory limits
     const effectiveCtx = Math.min(Math.max(2048, requestedCtx), 8192);
+    const wantAndroidGpu = Platform.OS === 'android' && this.androidGpuAcceleration;
 
     if (
       this.context &&
       this.loadedModelId === record.modelId &&
-      this.loadedNumCtx === effectiveCtx
+      this.loadedNumCtx === effectiveCtx &&
+      this.loadedWithAndroidGpu === wantAndroidGpu
     ) {
       return this.context;
     }
@@ -175,22 +230,88 @@ export class OnDeviceProvider implements InferenceProvider {
       throw new Error(`本地模型文件不存在，请在模型列表中删除后重新下载「${record.modelId}」。`);
     }
 
+    const hasProjector = Boolean(record.mmprojPath);
+
+    if (Platform.OS === 'ios') {
+      try {
+        const ctx = await initLlama({
+          model: record.ggufPath,
+          use_mlock: false,
+          n_ctx: effectiveCtx,
+          n_gpu_layers: 99,
+          flash_attn_type: 'auto',
+          // llama.rn requires ctx_shift: false when attaching a multimodal projector (mmproj)
+          ctx_shift: !hasProjector,
+        });
+        this.context = ctx;
+        this.loadedModelId = record.modelId;
+        this.loadedNumCtx = effectiveCtx;
+        this.loadedWithAndroidGpu = false;
+        this.multimodalLoadedModelId = null;
+        this.activeBackend = ctx.gpu ? 'metal' : 'cpu';
+        this.lastGpuFallbackReason = null;
+        return ctx;
+      } catch (err) {
+        throw new Error(formatLoadError(err, record));
+      }
+    }
+
+    // Android path: optimized thread count + optional OpenCL GPU with safe automatic CPU fallback
+    const nThreads = resolveAndroidThreadCount();
+
+    if (wantAndroidGpu) {
+      try {
+        const gpuCtx = await initLlama({
+          model: record.ggufPath,
+          use_mlock: false,
+          n_ctx: effectiveCtx,
+          n_threads: nThreads,
+          n_gpu_layers: 99,
+          // llama.rn recommends disabling flash_attn under Android OpenCL for stability
+          flash_attn_type: 'off',
+          ctx_shift: !hasProjector,
+        });
+        this.context = gpuCtx;
+        this.loadedModelId = record.modelId;
+        this.loadedNumCtx = effectiveCtx;
+        this.loadedWithAndroidGpu = true;
+        this.multimodalLoadedModelId = null;
+        if (gpuCtx.gpu) {
+          this.activeBackend = 'opencl';
+          this.lastGpuFallbackReason = null;
+        } else {
+          this.activeBackend = 'cpu';
+          this.lastGpuFallbackReason =
+            gpuCtx.reasonNoGPU?.trim() || '当前设备或模型量化暂不支持 OpenCL，已自动回退 CPU 推理';
+        }
+        return gpuCtx;
+      } catch (gpuErr) {
+        const reason = gpuErr instanceof Error ? gpuErr.message : String(gpuErr);
+        this.lastGpuFallbackReason = `OpenCL 初始化失败，已自动回退 CPU（${reason}）`;
+        // Fall through cleanly to CPU load below
+      }
+    }
+
     try {
-      const hasProjector = Boolean(record.mmprojPath);
-      const ctx = await initLlama({
+      const cpuCtx = await initLlama({
         model: record.ggufPath,
         use_mlock: false,
         n_ctx: effectiveCtx,
-        n_gpu_layers: Platform.OS === 'ios' ? 99 : 0,
+        n_threads: nThreads,
+        n_gpu_layers: 0,
         flash_attn_type: 'auto',
-        // llama.rn requires ctx_shift: false when attaching a multimodal projector (mmproj)
         ctx_shift: !hasProjector,
       });
-      this.context = ctx;
+      this.context = cpuCtx;
       this.loadedModelId = record.modelId;
       this.loadedNumCtx = effectiveCtx;
+      this.loadedWithAndroidGpu = wantAndroidGpu;
       this.multimodalLoadedModelId = null;
-      return ctx;
+      this.activeBackend = 'cpu';
+      if (!wantAndroidGpu) {
+        this.lastGpuFallbackReason = null;
+      }
+      return cpuCtx;
     } catch (err) {
       throw new Error(formatLoadError(err, record));
     }
@@ -210,9 +331,11 @@ export class OnDeviceProvider implements InferenceProvider {
       throw new Error('本地视觉投影层（mmproj）文件已丢失，请重新挂载或删除重下该模型。');
     }
 
+    const useGpu =
+      Platform.OS === 'ios' || (Platform.OS === 'android' && this.activeBackend === 'opencl');
     const ok = await ctx.initMultimodal({
       path: record.mmprojPath,
-      use_gpu: Platform.OS === 'ios',
+      use_gpu: useGpu,
       image_max_tokens: 512,
     });
     if (!ok) {

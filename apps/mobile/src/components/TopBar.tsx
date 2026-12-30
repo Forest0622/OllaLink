@@ -14,6 +14,7 @@ export function TopBar() {
   const activeBridge = useAppStore((s) => s.activeBridge);
   const activeProvider = useAppStore((s) => s.activeProvider);
   const loadedLocalModelId = useAppStore((s) => s.loadedLocalModelId);
+  const onDeviceBackend = useAppStore((s) => s.onDeviceBackend);
   const activeConversationId = useAppStore((s) => s.activeConversationId);
   const conversations = useAppStore((s) => s.conversations);
   const draftSystemPrompt = useAppStore((s) => s.draftSystemPrompt);
@@ -39,7 +40,13 @@ export function TopBar() {
 
   let statusLabel = '未连接';
   if (isLocalMode) {
-    statusLabel = loadedLocalModelId ? '本地 · Metal' : '本地 · 离线可用';
+    const backendTag =
+      onDeviceBackend === 'metal'
+        ? 'Metal'
+        : onDeviceBackend === 'opencl'
+          ? 'OpenCL'
+          : 'CPU';
+    statusLabel = loadedLocalModelId ? `本地 · ${backendTag}` : '本地 · 离线可用';
   } else if (isOnline) {
     const channelLabel = activeBridge.channel === 'lan' ? '局域网' : '中继';
     const hostTag = formatHostShortTag(activeBridge.hostPlatform);

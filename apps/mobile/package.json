@@ -1,6 +1,6 @@
 {
   "name": "@ollalink/mobile",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -8,6 +8,7 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "prebuild:ios": "expo prebuild --platform ios",
+    "prebuild:android": "expo prebuild --platform android",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

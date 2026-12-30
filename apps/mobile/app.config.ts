@@ -4,7 +4,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'OllaLink',
   slug: 'ollalink',
-  version: '1.1.0',
+  version: '1.2.0',
   orientation: 'default',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
@@ -27,7 +27,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'dev.ollalink.mobile',
+    versionCode: 10200,
     softwareKeyboardLayoutMode: 'resize',
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon-foreground.png',
+      monochromeImage: './assets/adaptive-icon-monochrome.png',
+      backgroundColor: '#FFFFFF',
+    },
+  },
+  androidStatusBar: {
+    translucent: true,
   },
   plugins: [
     'expo-sqlite',

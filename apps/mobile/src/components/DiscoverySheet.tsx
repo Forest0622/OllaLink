@@ -3,8 +3,6 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,6 +19,7 @@ import { formatHostPlatformLabel } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII } from '../theme/tokens';
+import { KeyboardAvoidContainer } from './KeyboardAvoidContainer';
 import { QrScannerOverlay } from './QrScannerOverlay';
 
 function HostPlatformIcon({
@@ -155,9 +154,9 @@ export function DiscoverySheet() {
 
   return (
     <View style={styles.modalRoot}>
-      <KeyboardAvoidingView
+      <KeyboardAvoidContainer
         style={[styles.overlay, layout.isTablet && styles.overlayTablet]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        deductBottomInset={false}
       >
         <Animated.View style={[styles.backdrop, { opacity: anim }]}>
           <Pressable
@@ -605,7 +604,7 @@ export function DiscoverySheet() {
             </ScrollView>
           )}
         </Animated.View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidContainer>
 
       <QrScannerOverlay
         visible={isScannerOpen}

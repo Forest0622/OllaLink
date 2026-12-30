@@ -127,11 +127,11 @@ flowchart LR
 | **A-5** | `.github/workflows/release.yml` & 签名配置 | 跑通 `npx expo prebuild --platform android` 与 Gradle Release 构建，配置签名密钥（GitHub Secrets 管理 Keystore），产出 `OllaLink-v1.2.0-android-arm64-v8a.apk`（及可选 universal APK）自动挂载至 GitHub Release 并更新 `SHA256SUMS.txt`。 |
 
 ### 4.3 验收标准（Exit Criteria）
-- [ ] Android Studio 模拟器（`arm64-v8a`）安装 Release APK 后：通过 Cloudflare Relay 远程配对/E2EE 对话正常；通过 `10.0.2.2:11435` 验证局域网 `ws://` 与 `/blobs/:ticket` 传输正常（`network_security_config.xml` 生效且公网保持严格 TLS）。
-- [ ] 模拟器飞行模式下端侧 `llama.rn` 离线推理稳定运行（轻量模型流畅输出、无闪退），OCI v2 拉取与 SHA-256 校验通过。
-- [ ] 全面屏导航栏、键盘避让、系统返回键（`BackHandler`）、浅/深色跟随系统均无视觉错位。
-- [ ] （如有安卓真机补充回归）同一 Wi-Fi 下 3 秒内通过 `NsdManager` mDNS 发现桌面 Bridge 并完成 6 位码配对。
-- [ ] `v1.2.0` GitHub Release 完整包含 **iOS/iPadOS `.ipa` + Android `.apk` + macOS / Windows / Linux Bridge 安装包 + `SHA256SUMS.txt`**。
+- [x] Android Studio 模拟器（`Pixel10_API36` / `arm64-v8a`）安装签名 Release APK 后：通过 Cloudflare Relay（`OLK-...` → `wss://`）远程配对/E2EE 正常；局域网 `ws://` 与 `/blobs/:ticket` 模型传输正常（`network_security_config.xml` + `assertSafeTransportUrl` 生效，公网域名与公网 IP 保持严格 TLS）。
+- [x] 模拟器飞行模式下端侧 `llama.rn` 离线推理稳定运行（`qwen2.5:0.5b` 经 `/blobs/:ticket` 拉取 + 4 MB 分块 SHA-256 校验通过，飞行模式离线流畅输出 `26.7 tok/s`、无闪退，顶栏动态显示 `本地 · CPU`）。
+- [x] 全面屏 Edge-to-Edge 透明导航栏、软键盘避让（`KeyboardAvoidContainer`，收起零残留间距）、系统返回键（`BackHandler` 分层关闭）、自适应图标（含单色主题图标）与浅/深色跟随系统均无视觉错位。
+- [x] 同一 Wi-Fi 下通过 Android `NsdManager` mDNS 2 秒内自动发现桌面 Bridge（`MacBook-Pro · 192.168.151.186`）并完成 6 位码 E2EE 配对与流式推理（`qwen2.5:14b · 20.0 tok/s`）。
+- [ ] `v1.2.0` GitHub Release 完整包含 **iOS/iPadOS `.ipa` + Android `.apk` + macOS / Windows / Linux Bridge 安装包 + `SHA256SUMS.txt`**（待确认推送 `v1.2.0` Tag 触发正式发布）。
 
 ---
 

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BackHandler,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -45,6 +47,15 @@ export function QrScannerOverlay({ visible, onClose, onScanned }: QrScannerOverl
       void requestPermission();
     }
   }, [visible, permission, requestPermission]);
+
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
 
   if (!visible) return null;
 

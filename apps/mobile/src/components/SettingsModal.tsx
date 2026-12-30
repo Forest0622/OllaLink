@@ -3,6 +3,7 @@ import {
   Alert,
   Animated,
   Easing,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -90,6 +91,10 @@ export function SettingsModal() {
   const unpairBridge = useAppStore((s) => s.unpairBridge);
   const localModels = useAppStore((s) => s.localModels);
   const loadedLocalModelId = useAppStore((s) => s.loadedLocalModelId);
+  const androidGpuAcceleration = useAppStore((s) => s.androidGpuAcceleration);
+  const onDeviceBackend = useAppStore((s) => s.onDeviceBackend);
+  const androidGpuFallbackReason = useAppStore((s) => s.androidGpuFallbackReason);
+  const setAndroidGpuAcceleration = useAppStore((s) => s.setAndroidGpuAcceleration);
   const deleteLocalModelById = useAppStore((s) => s.deleteLocalModelById);
   const unloadLocalModel = useAppStore((s) => s.unloadLocalModel);
   const anim = useRef(new Animated.Value(0)).current;
@@ -143,9 +148,10 @@ export function SettingsModal() {
   if (!isOpen) return null;
 
   const confirmUnpair = (bridgeId: string, name: string) => {
+    const keystoreLabel = Platform.OS === 'ios' ? '钥匙串' : '系统安全存储';
     Alert.alert(
       '解除配对',
-      `确定移除「${name}」并删除钥匙串中的配对密钥吗？`,
+      `确定移除「${name}」并删除${keystoreLabel}中的配对密钥吗？`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -767,7 +773,13 @@ export function SettingsModal() {
             {loadedLocalModelId ? (
               <View style={styles.loadedBar}>
                 <Text style={[styles.monoMeta, { color: colors.text.secondary }]}>
-                  当前驻留内存：{loadedLocalModelId}
+                  当前驻留内存：{loadedLocalModelId}（
+                  {onDeviceBackend === 'metal'
+                    ? 'Metal'
+                    : onDeviceBackend === 'opencl'
+                      ? 'OpenCL'
+                      : 'CPU'}
+                  ）
                 </Text>
                 <Pressable
                   onPress={() => void unloadLocalModel()}
@@ -778,6 +790,70 @@ export function SettingsModal() {
                     释放内存
                   </Text>
                 </Pressable>
+              </View>
+            ) : null}
+            {Platform.OS === 'android' ? (
+              <View
+                style={{
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border.hairline,
+                  paddingTop: 10,
+                  gap: 8,
+                }}
+              >
+                <View style={styles.rowTitleGroup}>
+                  <Text style={[styles.rowTitle, { color: colors.text.primary }]}>
+                    Android 端侧加速后端
+                  </Text>
+                  <Text style={[styles.monoValue, { color: colors.text.secondary }]}>
+                    {androidGpuAcceleration ? 'OpenCL（实验性）' : 'CPU（推荐）'}
+                  </Text>
+                </View>
+                <Text style={[styles.rowSub, { color: colors.text.secondary }]}>
+                  默认使用多核 CPU 以兼容所有安卓机型；骁龙 Adreno 700+ 设备可尝试开启 OpenCL GPU 加速，若不兼容将自动安全回退至 CPU。
+                </Text>
+                <View
+                  style={[
+                    styles.segmentRow,
+                    {
+                      backgroundColor: colors.bg.canvas,
+                      borderColor: colors.border.hairline,
+                    },
+                  ]}
+                >
+                  {(
+                    [
+                      { key: false, label: 'CPU 安全模式' },
+                      { key: true, label: 'OpenCL GPU' },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = androidGpuAcceleration === opt.key;
+                    return (
+                      <Pressable
+                        key={String(opt.key)}
+                        onPress={() => void setAndroidGpuAcceleration(opt.key)}
+                        style={[
+                          styles.segmentItem,
+                          selected && { backgroundColor: colors.bg.surfaceElevated },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.segmentLabel,
+                            { color: selected ? colors.text.primary : colors.text.secondary },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {androidGpuFallbackReason ? (
+                  <Text style={[styles.monoMeta, { color: colors.text.muted }]}>
+                    回退提示：{androidGpuFallbackReason}
+                  </Text>
+                ) : null}
               </View>
             ) : null}
             {localModels.length === 0 ? (
@@ -844,7 +920,7 @@ export function SettingsModal() {
               <Info size={17} strokeWidth={1.75} color={colors.text.secondary} />
               <View style={styles.rowTitleGroup}>
                 <Text style={[styles.rowTitle, { color: colors.text.primary }]}>OllaLink</Text>
-                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>v1.1.0</Text>
+                <Text style={[styles.monoValue, { color: colors.text.secondary }]}>v1.2.0</Text>
               </View>
             </View>
             <Text style={[styles.rowSub, { color: colors.text.secondary }]}>

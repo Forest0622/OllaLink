@@ -3,6 +3,7 @@ import {
   DEFAULT_BRIDGE_PORT,
   E2eeSession,
   EncryptedEnvelopeSchema,
+  assertSafeTransportUrl,
   computeReconnectProof,
   constantTimeEqualHex,
   createEphemeralKeyPair,
@@ -281,6 +282,7 @@ export class BridgeClient {
   }
 
   private openSocketUrl(wsUrl: string, label: string, timeoutMs = 5000): Promise<WebSocket> {
+    const safeWsUrl = assertSafeTransportUrl(wsUrl);
     if (this.ws) {
       this.ws.onclose = null;
       this.ws.onerror = null;
@@ -292,7 +294,7 @@ export class BridgeClient {
     this.clearTimers();
 
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(wsUrl);
+      const socket = new WebSocket(safeWsUrl);
       let settled = false;
 
       const timeout = setTimeout(() => {
@@ -516,9 +518,12 @@ export class BridgeClient {
     this.setStatus('connecting', null);
 
     const httpOrigin = toRelayHttpOrigin(effectiveRelayUrl);
+    const resolveUrl = assertSafeTransportUrl(
+      `${httpOrigin}/pair/resolve/${encodeURIComponent(parsed.code)}`,
+    );
     let res: Response;
     try {
-      res = await fetch(`${httpOrigin}/pair/resolve/${encodeURIComponent(parsed.code)}`);
+      res = await fetch(resolveUrl);
     } catch {
       this.setStatus('disconnected', null);
       throw new Error('无法连接远程加密中继服务器，请检查网络连接或中继域名可达性。');
@@ -954,7 +959,9 @@ export class BridgeClient {
         return null;
       }
       return {
-        url: `http://${this.activeInfo.host}:${this.activeInfo.port}${frame.path}`,
+        url: assertSafeTransportUrl(
+          `http://${this.activeInfo.host}:${this.activeInfo.port}${frame.path}`,
+        ),
         cachedOnMac: frame.cachedOnMac,
         sizeBytes: frame.sizeBytes,
       };

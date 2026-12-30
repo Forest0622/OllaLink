@@ -22,13 +22,12 @@
 | 目标平台 | Release 产物 | 安装与启动方式 |
 | :--- | :--- | :--- |
 | **iOS / iPadOS** | `OllaLink-<ver>-ios-unsigned.ipa` | 内置完整 JS Bundle（无需 Metro），使用 AltStore / SideStore / Sideloadly 或 Xcode 签名侧载安装。 |
+| **Android** | `OllaLink-<ver>-android-arm64-v8a.apk` | 已签名独立 Release APK（支持端侧 `llama.rn` CPU / 可选 OpenCL GPU 与全链路 E2EE），直接下载安装。 |
 | **macOS Bridge** | `ollalink-bridge-<ver>-macos-arm64.tar.gz`<br>`ollalink-bridge-<ver>-macos-x64.tar.gz` | 解压后先清除浏览器隔离属性 `xattr -d com.apple.quarantine ./ollalink-bridge`，直接运行 `./ollalink-bridge` 或执行 `./install-macos-launchagent.sh` 注册登录自启。 |
 | **Windows Bridge** | `ollalink-bridge-<ver>-windows-x64.zip` | 解压后运行 `.\ollalink-bridge.exe`，或在管理员 PowerShell 执行 `powershell -ExecutionPolicy Bypass -File .\install-windows-task.ps1 -ConfigureFirewall` 注册开机自启并放行 Private 局域网端口（TCP `11435` & UDP `5353`）。 |
 | **Linux Bridge** | `ollalink-bridge-<ver>-linux-x64.tar.gz`<br>`ollalink-bridge-<ver>-linux-arm64.tar.gz` | 解压后运行 `./ollalink-bridge`，或执行 `./install-linux-systemd.sh --user`（服务器推荐 `sudo ./install-linux-systemd.sh --system --configure-firewall`）注册 `systemd` 守护服务。 |
 | **Cloudflare Relay** | 仓库内置 `packages/relay` | 2 条命令免费部署至 Cloudflare Workers Free Plan（见下方步骤 2）。 |
 | **完整性校验** | `SHA256SUMS.txt` | 下载后执行 `shasum -a 256 -c SHA256SUMS.txt`（macOS）/ `sha256sum -c SHA256SUMS.txt`（Linux）/ `Get-FileHash`（Windows）校验。 |
-
-> Android Release `.apk` 计划在 [ROADMAP.md](./ROADMAP.md) Stage 4（`v1.2.0`）补齐上架。
 
 ## 目录结构
 
@@ -137,12 +136,18 @@ npx expo start --dev-client --host lan --port 8081
 独立正式包（Release，内置 JS Bundle，无需 Metro）：
 
 ```bash
+# iOS
 cd apps/mobile/ios
 xcodebuild -workspace OllaLink.xcworkspace \
   -scheme OllaLink \
   -configuration Release \
   -destination 'generic/platform=iOS' \
   -allowProvisioningUpdates build
+
+# Android（需 JDK 17 与 Android SDK）
+cd apps/mobile
+CI=1 npx expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -PrnllamaBuildFromSource=false
 ```
 
 ## 相关文档

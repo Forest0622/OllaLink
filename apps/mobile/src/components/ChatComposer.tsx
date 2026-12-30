@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Alert,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -102,7 +103,7 @@ export function ChatComposer() {
   const pickImageFromLibrary = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('需要相册权限', '请在 iPhone 系统设置中允许 OllaLink 访问相册。');
+      Alert.alert('需要相册权限', '请在系统设置中允许 OllaLink 访问相册。');
       return;
     }
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -131,7 +132,7 @@ export function ChatComposer() {
   const takePhoto = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('需要相机权限', '请在 iPhone 系统设置中允许 OllaLink 使用相机。');
+      Alert.alert('需要相机权限', '请在系统设置中允许 OllaLink 使用相机。');
       return;
     }
     const res = await ImagePicker.launchCameraAsync({
@@ -154,15 +155,18 @@ export function ChatComposer() {
 
   const pickCodeOrTextFile = async () => {
     const res = await DocumentPicker.getDocumentAsync({
-      type: [
-        'text/*',
-        'application/json',
-        'application/xml',
-        'application/javascript',
-        'application/x-yaml',
-        'public.source-code',
-        'public.plain-text',
-      ],
+      type:
+        Platform.OS === 'android'
+          ? ['text/*', 'application/json', 'application/xml', '*/*']
+          : [
+              'text/*',
+              'application/json',
+              'application/xml',
+              'application/javascript',
+              'application/x-yaml',
+              'public.source-code',
+              'public.plain-text',
+            ],
       copyToCacheDirectory: true,
       multiple: false,
     });

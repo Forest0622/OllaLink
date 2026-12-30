@@ -4,8 +4,6 @@ import {
   Alert,
   Animated,
   Easing,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -39,6 +37,7 @@ import { formatHostPlatformLabel, formatRemoteSegmentLabel } from '../theme/host
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII, formatBytes } from '../theme/tokens';
+import { KeyboardAvoidContainer } from './KeyboardAvoidContainer';
 
 const QUICK_ON_DEVICE_MODELS = [
   { id: 'qwen2.5:0.5b', approxBytes: 398_000_000, sizeLabel: '~398 MB' },
@@ -229,9 +228,9 @@ export function ModelPickerSheet() {
 
   return (
     <View style={styles.modalRoot}>
-      <KeyboardAvoidingView
+      <KeyboardAvoidContainer
         style={[styles.overlay, layout.isTablet && styles.overlayTablet]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        deductBottomInset={false}
       >
         <Animated.View style={[styles.backdrop, { opacity: anim }]}>
           <Pressable
@@ -1024,7 +1023,7 @@ export function ModelPickerSheet() {
             )}
           </ScrollView>
         </Animated.View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidContainer>
     </View>
   );
 }
