@@ -131,7 +131,7 @@ flowchart LR
 - [x] 模拟器飞行模式下端侧 `llama.rn` 离线推理稳定运行（`qwen2.5:0.5b` 经 `/blobs/:ticket` 拉取 + 4 MB 分块 SHA-256 校验通过，飞行模式离线流畅输出 `26.7 tok/s`、无闪退，顶栏动态显示 `本地 · CPU`）。
 - [x] 全面屏 Edge-to-Edge 透明导航栏、软键盘避让（`KeyboardAvoidContainer`，收起零残留间距）、系统返回键（`BackHandler` 分层关闭）、自适应图标（含单色主题图标）与浅/深色跟随系统均无视觉错位。
 - [x] 同一 Wi-Fi 下通过 Android `NsdManager` mDNS 2 秒内自动发现桌面 Bridge（`MacBook-Pro · 192.168.151.186`）并完成 6 位码 E2EE 配对与流式推理（`qwen2.5:14b · 20.0 tok/s`）。
-- [ ] `v1.2.0` GitHub Release 完整包含 **iOS/iPadOS `.ipa` + Android `.apk` + macOS / Windows / Linux Bridge 安装包 + `SHA256SUMS.txt`**（待确认推送 `v1.2.0` Tag 触发正式发布）。
+- [x] `v1.2.0` GitHub Release 完整包含 **iOS/iPadOS `.ipa` + Android `.apk` + macOS / Windows / Linux Bridge 安装包 + `SHA256SUMS.txt`**（Release dry-run `52778189329` 8/8 全绿并通过 `v1.2.0` Tag 触发正式发布）。
 
 ---
 
