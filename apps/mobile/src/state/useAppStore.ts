@@ -171,7 +171,6 @@ export interface AppState {
   unloadRemoteModel: (modelId: string) => Promise<void>;
   pullRemoteModelOnMac: (modelName: string) => Promise<void>;
   cancelRemotePullOnMac: () => void;
-  refreshLocalModels: () => void;
   requestPullLocalModel: (rawInput: string) => Promise<void>;
   confirmPendingPull: () => Promise<void>;
   dismissPendingPull: () => void;
@@ -755,13 +754,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeRemotePullAbort = null;
     }
     set({ remotePullTask: null, remotePullError: null });
-  },
-
-  refreshLocalModels: () => {
-    set({
-      localModels: listLocalModels(),
-      loadedLocalModelId: providerRegistry.onDevice.getLoadedModelId(),
-    });
   },
 
   requestPullLocalModel: async (rawInput) => {

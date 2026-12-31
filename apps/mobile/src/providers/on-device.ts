@@ -161,10 +161,6 @@ export class OnDeviceProvider implements InferenceProvider {
     return this.lastGpuFallbackReason;
   }
 
-  getAndroidGpuAcceleration(): boolean {
-    return this.androidGpuAcceleration;
-  }
-
   setAndroidGpuAcceleration(enabled: boolean): void {
     this.androidGpuAcceleration = enabled;
     if (!enabled) {

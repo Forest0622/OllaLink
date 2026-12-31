@@ -1,6 +1,6 @@
 {
   "name": "@ollalink/bridge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Cross-platform desktop companion bridge (macOS / Windows / Linux) for OllaLink with loopback-only Ollama access, mDNS discovery, LAN blob acceleration, and E2EE relay.",
   "license": "MIT",

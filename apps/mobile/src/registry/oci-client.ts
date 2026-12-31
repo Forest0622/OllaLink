@@ -5,7 +5,9 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import {
   OCI_MANIFEST_ACCEPT,
+  OLLAMA_REGISTRY_ORIGIN,
   assertSafeTransportUrl,
+  decodeBase64,
   estimateOnDeviceMemory,
   extractOllamaManifestLayers,
   parseGgufHeader,
@@ -21,7 +23,6 @@ import {
 
 const MODELS_DIR_NAME = 'ollalink-models';
 const HASH_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB constant RAM ceiling for SHA-256 verification
-const OFFICIAL_OLLAMA_ORIGIN = 'https://registry.ollama.ai';
 
 export type DownloadRouteLabel =
   | '主机局域网秒传'
@@ -124,39 +125,6 @@ function sanitizeFileSlug(modelId: string): string {
   return modelId.replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
-const BASE64_LOOKUP = (() => {
-  const table = new Uint8Array(256);
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  for (let i = 0; i < chars.length; i++) {
-    table[chars.charCodeAt(i)] = i;
-  }
-  return table;
-})();
-
-function decodeBase64ToBytes(b64: string): Uint8Array {
-  const clean = b64.replace(/[\r\n\s]/g, '');
-  const len = clean.length;
-  let padding = 0;
-  if (len >= 2 && clean[len - 1] === '=') padding += 1;
-  if (len >= 2 && clean[len - 2] === '=') padding += 1;
-  const outLen = Math.floor((len * 3) / 4) - padding;
-  const out = new Uint8Array(outLen);
-
-  let outIdx = 0;
-  for (let i = 0; i < len; i += 4) {
-    const a = BASE64_LOOKUP[clean.charCodeAt(i)] ?? 0;
-    const b = BASE64_LOOKUP[clean.charCodeAt(i + 1)] ?? 0;
-    const c = BASE64_LOOKUP[clean.charCodeAt(i + 2)] ?? 0;
-    const d = BASE64_LOOKUP[clean.charCodeAt(i + 3)] ?? 0;
-
-    const triple = (a << 18) | (b << 12) | (c << 6) | d;
-    if (outIdx < outLen) out[outIdx++] = (triple >> 16) & 0xff;
-    if (outIdx < outLen) out[outIdx++] = (triple >> 8) & 0xff;
-    if (outIdx < outLen) out[outIdx++] = triple & 0xff;
-  }
-  return out;
-}
-
 async function fetchSmallTextBlob(url: string | null): Promise<string | null> {
   if (!url) return null;
   try {
@@ -239,7 +207,7 @@ export async function preflightModelDownload(
 
   if (customMirrorOrigin) {
     try {
-      const mirrorManifestUrl = ref.manifestUrl.replace(OFFICIAL_OLLAMA_ORIGIN, customMirrorOrigin);
+      const mirrorManifestUrl = ref.manifestUrl.replace(OLLAMA_REGISTRY_ORIGIN, customMirrorOrigin);
       const mirrorRes = await fetch(mirrorManifestUrl, {
         headers: { Accept: OCI_MANIFEST_ACCEPT },
       });
@@ -275,13 +243,13 @@ export async function preflightModelDownload(
   const officialBlobUrl = ref.blobUrl(layers.model.digest);
   const downloadUrl =
     usedMirror && customMirrorOrigin
-      ? officialBlobUrl.replace(OFFICIAL_OLLAMA_ORIGIN, customMirrorOrigin)
+      ? officialBlobUrl.replace(OLLAMA_REGISTRY_ORIGIN, customMirrorOrigin)
       : officialBlobUrl;
 
   const rewriteSmallBlob = (digest: string) => {
     const official = ref.blobUrl(digest);
     return usedMirror && customMirrorOrigin
-      ? official.replace(OFFICIAL_OLLAMA_ORIGIN, customMirrorOrigin)
+      ? official.replace(OLLAMA_REGISTRY_ORIGIN, customMirrorOrigin)
       : official;
   };
 
@@ -290,7 +258,7 @@ export async function preflightModelDownload(
     : null;
   const projectorDownloadUrl =
     officialProjectorUrl && usedMirror && customMirrorOrigin
-      ? officialProjectorUrl.replace(OFFICIAL_OLLAMA_ORIGIN, customMirrorOrigin)
+      ? officialProjectorUrl.replace(OLLAMA_REGISTRY_ORIGIN, customMirrorOrigin)
       : officialProjectorUrl;
   const projectorSizeBytes = layers.projector?.size ?? 0;
 
@@ -340,7 +308,7 @@ async function computeFileSha256Streaming(
       position: offset,
       length: readLen,
     });
-    const chunk = decodeBase64ToBytes(b64);
+    const chunk = decodeBase64(b64);
     hasher.update(chunk);
     offset += readLen;
     onProgress(Math.min(1, offset / Math.max(1, totalBytes)));
@@ -355,7 +323,7 @@ async function inspectGgufHeaderOnDisk(fileUri: string): Promise<{ architecture:
     position: 0,
     length: 65536,
   });
-  const headerBytes = decodeBase64ToBytes(b64);
+  const headerBytes = decodeBase64(b64);
   const parsed = parseGgufHeader(headerBytes);
   return { architecture: parsed.architecture ?? null };
 }

@@ -18,7 +18,7 @@ import { BridgeStore } from '../pairing/store.js';
 import { BridgeRelayClient, type RelayClientTransport } from '../relay/client.js';
 import { handleLocalPairHttpRequest } from './pair-web.js';
 
-export const BRIDGE_VERSION = '1.1.0';
+export const BRIDGE_VERSION = '1.2.0';
 
 interface ClientTransport {
   send(raw: string): void;

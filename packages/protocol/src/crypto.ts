@@ -200,10 +200,6 @@ export class E2eeSession {
   }
 }
 
-export function isEncryptedEnvelope(raw: unknown): raw is EncryptedEnvelope {
-  return EncryptedEnvelopeSchema.safeParse(raw).success;
-}
-
 const REMOTE_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 /**

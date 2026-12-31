@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1 as const;
 export const MDNS_SERVICE_TYPE = 'ollalink' as const;
-export const MDNS_BONJOUR_TYPE = '_ollalink._tcp' as const;
 export const DEFAULT_BRIDGE_PORT = 11435 as const;
 
 export const HostPlatformSchema = z.enum(['macos', 'windows', 'linux', 'unknown']);

@@ -206,14 +206,6 @@ export class BridgeClient {
     this.defaultRelayUrl = cleaned || null;
   }
 
-  getStatus(): ConnectionStatus {
-    return this.status;
-  }
-
-  getActiveInfo(): ActiveBridgeInfo | null {
-    return this.activeInfo;
-  }
-
   private setStatus(status: ConnectionStatus, info: ActiveBridgeInfo | null): void {
     this.status = status;
     this.activeInfo = info;

@@ -17,15 +17,11 @@ import {
   Globe,
   HardDrive,
   Info,
-  Laptop,
-  Monitor,
   RefreshCw,
-  Server,
   SlidersHorizontal,
   SunMoon,
   X,
 } from 'lucide-react-native';
-import type { HostPlatform } from '@ollalink/protocol';
 import { useAppStore } from '../state/useAppStore';
 import { formatHostPlatformLabel } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
@@ -40,24 +36,7 @@ import {
   formatContextLabel,
   type ThemePreference,
 } from '../theme/tokens';
-
-function HostPlatformIcon({
-  platform,
-  color,
-  size = 17,
-}: {
-  platform?: HostPlatform | null;
-  color: string;
-  size?: number;
-}) {
-  if (platform === 'windows') {
-    return <Monitor size={size} strokeWidth={1.75} color={color} />;
-  }
-  if (platform === 'linux') {
-    return <Server size={size} strokeWidth={1.75} color={color} />;
-  }
-  return <Laptop size={size} strokeWidth={1.75} color={color} />;
-}
+import { HostPlatformIcon } from './HostPlatformIcon';
 
 export function SettingsModal() {
   const { colors } = useTheme();
@@ -634,6 +613,7 @@ export function SettingsModal() {
                     <HostPlatformIcon
                       platform={bridge.hostPlatform}
                       color={colors.text.primary}
+                      size={17}
                     />
                     <View style={styles.pairedMeta}>
                       <Text style={[styles.rowTitle, { color: colors.text.primary }]}>

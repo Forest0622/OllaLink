@@ -8,7 +8,7 @@
 flowchart LR
   subgraph Mobile["@ollalink/mobile (iOS / iPadOS / Android)"]
     UI["聊天界面与状态 (Zustand + SQLite)"]
-    OnDevice["OnDeviceProvider (llama.rn / Metal)"]
+    OnDevice["OnDeviceProvider (llama.rn · Metal / CPU / OpenCL)"]
     Remote["RemoteMacProvider (BridgeClient)"]
     Keychain["设备密钥 (expo-secure-store)"]
     UI --> OnDevice
@@ -20,7 +20,7 @@ flowchart LR
     DO["RelayRoom Durable Object\n(不透明密文转发)"]
   end
 
-  subgraph Mac["@ollalink/bridge (macOS)"]
+  subgraph Host["@ollalink/bridge (macOS / Windows / Linux)"]
     WS["HTTP + WS 服务 (:11435)"]
     Blob["BlobProxyManager (/blobs/:ticket)"]
     RC["BridgeRelayClient (出站 WSS)"]
@@ -48,14 +48,16 @@ flowchart LR
 - `thinking.ts`：跨分片增量解析 `<think>...</think>` 与 Ollama 原生 `message.thinking` 字段的状态机。
 - `oci.ts`：Ollama OCI Distribution Spec v2 Manifest 解析、GGUF 二进制头读取（`general.architecture`）以及端侧内存占用估算。
 
+- `network.ts`：`isPrivateLanHost()` 与 `assertSafeTransportUrl()` 传输安全守卫（公网强制 TLS，明文 `ws://` / `http://` 仅限 RFC1918 / 回环 / Link-Local / `.local`）。
+
 ### `@ollalink/bridge`
 
-运行在 macOS 上的轻量 Node.js 伴侣守护进程：
+运行在 macOS / Windows / Linux 上的轻量 Node.js 伴侣守护进程：
 
 - **回环约束**：`assertLoopbackOllamaUrl()` 拒绝除 `127.0.0.1`、`localhost`、`::1` 之外的任何上游 Ollama 地址。
-- **局域网发现**：通过 `@homebridge/ciao` 广播 `_ollalink._tcp.local.`，仅绑定活跃局域网 IPv4 网卡（自动过滤 USB Link-Local 与 TUN 虚拟网卡）。
+- **局域网发现**：通过 `@homebridge/ciao` 广播 `_ollalink._tcp.local.`，仅绑定活跃局域网 IPv4 网卡（自动过滤 macOS / Linux / Windows 虚拟与 VPN 网卡）。
 - **配对与信任存储**：将桥接身份（`bridgeId`、`fingerprint`、`relayRoomId`、`relayToken`）与已配对设备列表持久化至 `~/.ollalink/`（目录权限 `0700`，文件权限 `0600`）。
-- **鉴权局域网 Blob 代理**：对已缓存于 `~/.ollama/models/blobs/sha256-...` 的权重直接提供 HTTP `206 Partial Content` 分发，未命中时仅代理白名单 HTTPS 源（`registry.ollama.ai`、`huggingface.co`、`hf-mirror.com`）。每次下载均需持有已鉴权 E2EE 会话签发的 192 位随机票据（15 分钟有效期，解绑设备时即时吊销）。
+- **鉴权局域网 Blob 代理**：对已缓存于本机 Ollama 模型目录（macOS/Linux `~/.ollama/models`、Linux 系统服务 `/usr/share/ollama/.ollama/models`、Windows `%USERPROFILE%\.ollama\models`）的权重直接提供 HTTP `206 Partial Content` 分发，未命中时仅代理白名单 HTTPS 源（`registry.ollama.ai`、`huggingface.co`、`hf-mirror.com`）。每次下载均需持有已鉴权 E2EE 会话签发的 192 位随机票据（15 分钟有效期，解绑设备时即时吊销）。
 - **出站中继隧道**：配置 `--relay` 或 `OLLALINK_RELAY_URL` 后主动维持到 Cloudflare Worker 的出站 WebSocket，内置心跳与指数退避重连。
 
 ### `@ollalink/relay`

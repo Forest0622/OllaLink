@@ -1239,10 +1239,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
-  suggestionHint: {
-    fontFamily: FONTS.sans,
-    fontSize: 11.5,
-  },
   pullProgressCard: {
     borderRadius: RADII.card,
     borderWidth: 1,

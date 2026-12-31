@@ -192,7 +192,7 @@ export class RelayRoomCore {
 export class RelayRoom {
   private readonly core = new RelayRoomCore();
 
-  constructor(private readonly _state: DurableObjectState) {}
+  constructor(_state?: DurableObjectState) {}
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);

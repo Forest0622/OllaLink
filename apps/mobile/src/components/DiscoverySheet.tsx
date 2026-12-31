@@ -12,33 +12,16 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { ArrowLeft, Laptop, Monitor, QrCode, RefreshCw, Server, X } from 'lucide-react-native';
-import { DEFAULT_BRIDGE_PORT, type HostPlatform } from '@ollalink/protocol';
+import { ArrowLeft, QrCode, RefreshCw, X } from 'lucide-react-native';
+import { DEFAULT_BRIDGE_PORT } from '@ollalink/protocol';
 import { useAppStore } from '../state/useAppStore';
 import { formatHostPlatformLabel } from '../theme/host';
 import { useResponsiveLayout } from '../theme/layout';
 import { useTheme } from '../theme/ThemeProvider';
 import { FONTS, RADII } from '../theme/tokens';
+import { HostPlatformIcon } from './HostPlatformIcon';
 import { KeyboardAvoidContainer } from './KeyboardAvoidContainer';
 import { QrScannerOverlay } from './QrScannerOverlay';
-
-function HostPlatformIcon({
-  platform,
-  color,
-  size = 18,
-}: {
-  platform?: HostPlatform | null;
-  color: string;
-  size?: number;
-}) {
-  if (platform === 'windows') {
-    return <Monitor size={size} strokeWidth={1.75} color={color} />;
-  }
-  if (platform === 'linux') {
-    return <Server size={size} strokeWidth={1.75} color={color} />;
-  }
-  return <Laptop size={size} strokeWidth={1.75} color={color} />;
-}
 
 export function DiscoverySheet() {
   const { colors } = useTheme();
